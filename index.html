@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="es" class="min-h-screen bg-slate-950">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>DC El Destape - Catálogo</title>
+
+  <!-- PWA Meta Tags & Logo Oficial -->
+  <meta name="theme-color" content="#0a0d14">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Catálogo DC">
+  <link rel="icon" type="image/png" href="logo.png">
+  <link rel="apple-touch-icon" href="logo.png">
+  <link rel="manifest" href="manifest.json">
+
+  <!-- Tailwind CSS & Fonts -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800;900&family=IBM+Plex+Mono:wght@500;600;700&display=swap" rel="stylesheet">
+
+  <!-- Lucide Icons -->
+  <script src="https://cdn.jsdelivr.net/npm/lucide@0.344.0/dist/umd/lucide.min.js"></script>
+  <script>
+    if (!window.lucide) {
+      document.write('<script src="https://unpkg.com/lucide@latest/dist/umd/lucide.js"><\/script>');
+    }
+  </script>
+
+  <link rel="stylesheet" href="styles.css?v=20261127_1">
+</head>
+<body class="min-h-screen font-['Plus_Jakarta_Sans'] bg-slate-950 text-slate-100 antialiased select-none overflow-x-hidden">
+
+  <!-- TOP APP BAR -->
+  <header class="sticky top-0 z-40 bg-slate-900/95 backdrop-blur-md border-b border-slate-800/90 px-3.5 py-2.5">
+    <div class="max-w-md mx-auto flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <div class="w-10 h-10 rounded-full border border-amber-500/60 p-0.5 bg-black shadow-md shadow-amber-500/20 shrink-0 overflow-hidden">
+          <img src="logo.png" alt="DC El Destape" class="w-full h-full object-cover rounded-full">
+        </div>
+        <div class="min-w-0">
+          <div class="flex items-center gap-1.5">
+            <h1 id="catHeaderTitle" class="text-xs font-black text-white leading-tight uppercase tracking-wider truncate">DC El Destape</h1>
+            <span class="text-[9px] font-black text-amber-300 bg-amber-950/80 border border-amber-500/40 px-1.5 py-0.2 rounded-md uppercase shrink-0">Licores</span>
+          </div>
+          <p id="catSyncSubtitle" class="text-[10px] text-slate-400 font-medium truncate mt-0.5">Catálogo oficial • En vivo</p>
+        </div>
+      </div>
+
+      <!-- Acciones Superiores: Sincronizar + Carrito -->
+      <div class="flex items-center gap-2 shrink-0">
+        <button onclick="cargarCatalogoEnVivo(true)" title="Actualizar catálogo" class="w-9 h-9 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700/80 flex items-center justify-center active:scale-95 transition-all">
+          <i data-lucide="refresh-cw" id="catRefreshIcon" class="w-4 h-4"></i>
+        </button>
+
+        <button onclick="abrirModalCarrito()" title="Ver carrito" class="relative w-10 h-10 rounded-full bg-indigo-600 hover:bg-indigo-500 text-white shadow-lg shadow-indigo-600/30 flex items-center justify-center active:scale-95 transition-all border border-indigo-400/40">
+          <i data-lucide="shopping-bag" class="w-4 h-4"></i>
+          <span id="headerCartBadge" class="hidden absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 bg-amber-400 text-slate-950 font-black text-[10px] rounded-full shadow flex items-center justify-center">0</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Buscador -->
+    <div class="max-w-md mx-auto mt-2.5 relative">
+      <i data-lucide="search" class="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"></i>
+      <input type="text" id="searchCatalogo" oninput="filtrarCatalogo(this.value)" placeholder="Buscar licor o bebida..." autocomplete="off"
+        class="w-full pl-10 pr-9 py-2.5 bg-slate-950/90 border border-slate-700/80 rounded-2xl text-xs text-white placeholder-slate-500 focus:outline-none focus:border-amber-400 transition-colors">
+      <button id="btnClearSearch" onclick="limpiarBusquedaCatalogo()" class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-slate-800 text-slate-300 hover:text-white flex items-center justify-center text-xs active:scale-90">
+        ✕
+      </button>
+    </div>
+  </header>
+
+  <!-- NOTIFICATION TOAST -->
+  <div id="toast" class="fixed top-20 left-1/2 -translate-x-1/2 z-50 transition-all duration-300 transform -translate-y-24 opacity-0 pointer-events-none max-w-[90vw] w-auto">
+    <div class="px-4 py-2.5 rounded-2xl shadow-2xl flex items-center gap-2.5 text-xs font-semibold border" id="toastBox">
+      <i data-lucide="info" class="w-4 h-4 shrink-0" id="toastIcon"></i>
+      <span id="toastMsg">Mensaje</span>
+    </div>
+  </div>
+
+  <!-- MAIN CONTENT -->
+  <main class="max-w-md mx-auto px-3.5 pt-4 space-y-3.5">
+
+    <!-- Encabezado General -->
+    <div class="flex items-end justify-between gap-2">
+      <div>
+        <div class="flex items-center gap-2">
+          <span class="w-5 h-[2px] bg-amber-400 rounded-full"></span>
+          <span class="text-[10px] font-extrabold uppercase tracking-widest text-amber-400">Catálogo Oficial</span>
+        </div>
+        <h2 class="text-xl font-black text-white tracking-tight mt-0.5">Nuestros Licores</h2>
+      </div>
+      <span id="catalogoCountBadge" class="text-[11px] font-mono font-bold text-slate-400 bg-slate-900 border border-slate-800 px-2.5 py-1 rounded-xl shrink-0">
+        0 productos
+      </span>
+    </div>
+
+    <!-- Estado de Carga Inicial -->
+    <div id="catalogoLoading" class="grid grid-cols-2 gap-3">
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-2.5 space-y-2 animate-pulse">
+        <div class="aspect-square rounded-xl bg-slate-800"></div>
+        <div class="h-3 bg-slate-800 rounded w-3/4"></div>
+        <div class="h-4 bg-slate-800 rounded w-1/2"></div>
+      </div>
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-2.5 space-y-2 animate-pulse">
+        <div class="aspect-square rounded-xl bg-slate-800"></div>
+        <div class="h-3 bg-slate-800 rounded w-3/4"></div>
+        <div class="h-4 bg-slate-800 rounded w-1/2"></div>
+      </div>
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-2.5 space-y-2 animate-pulse">
+        <div class="aspect-square rounded-xl bg-slate-800"></div>
+        <div class="h-3 bg-slate-800 rounded w-3/4"></div>
+        <div class="h-4 bg-slate-800 rounded w-1/2"></div>
+      </div>
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-2.5 space-y-2 animate-pulse">
+        <div class="aspect-square rounded-xl bg-slate-800"></div>
+        <div class="h-3 bg-slate-800 rounded w-3/4"></div>
+        <div class="h-4 bg-slate-800 rounded w-1/2"></div>
+      </div>
+    </div>
+
+    <!-- SECCIÓN 1: PRODUCTOS CON INVENTARIO (ENTREGA INMEDIATA) -->
+    <section id="catalogoSectionDisponibles" class="space-y-2.5 hidden">
+      <div class="flex items-center justify-between gap-2 pt-1">
+        <div class="flex items-center gap-2">
+          <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+          <h3 class="text-xs font-black uppercase tracking-wider text-emerald-300">Con Inventario • Entrega Inmediata</h3>
+        </div>
+        <span id="catalogoDispCountBadge" class="text-[10px] font-mono font-bold text-emerald-300 bg-emerald-950/60 border border-emerald-500/30 px-2 py-0.5 rounded-lg shrink-0">
+          0
+        </span>
+      </div>
+      <div id="catalogoGridDisponibles" class="grid grid-cols-2 gap-3">
+        <!-- Renderizado por JS -->
+      </div>
+    </section>
+
+    <!-- SECCIÓN 2: PRODUCTOS BAJO PEDIDO (SIN INVENTARIO ACTUAL) -->
+    <section id="catalogoSectionBajoPedido" class="space-y-2.5 pt-3 border-t border-slate-800/80 hidden">
+      <div class="bg-amber-950/35 border border-amber-500/35 rounded-2xl p-3 flex items-center justify-between gap-2">
+        <div class="min-w-0">
+          <div class="flex items-center gap-1.5">
+            <i data-lucide="clock" class="w-3.5 h-3.5 text-amber-400 shrink-0"></i>
+            <h3 class="text-xs font-black uppercase tracking-wider text-amber-300">Bajo Pedido</h3>
+          </div>
+          <p class="text-[11px] font-semibold text-amber-100/90 mt-0.5">Entrega aproximada: 1 semana</p>
+        </div>
+        <span id="catalogoBajoCountBadge" class="text-[10px] font-mono font-bold text-amber-300 bg-amber-950/80 border border-amber-500/40 px-2.5 py-1 rounded-xl shrink-0">
+          0 productos
+        </span>
+      </div>
+      <div id="catalogoGridBajoPedido" class="grid grid-cols-2 gap-3">
+        <!-- Renderizado por JS -->
+      </div>
+    </section>
+
+    <!-- Estado Vacío / Sin URL -->
+    <div id="catalogoEmpty" class="hidden py-12 px-4 text-center bg-slate-900/70 border border-slate-800 rounded-3xl space-y-3">
+      <div class="w-12 h-12 mx-auto rounded-2xl bg-slate-800 border border-slate-700 flex items-center justify-center text-amber-400">
+        <i data-lucide="wine" class="w-6 h-6"></i>
+      </div>
+      <div>
+        <h3 id="catalogoEmptyTitle" class="text-sm font-bold text-white">No hay productos disponibles</h3>
+        <p id="catalogoEmptyDesc" class="text-xs text-slate-400 mt-1">Intenta con otro término de búsqueda o actualiza el catálogo.</p>
+      </div>
+      <div class="flex items-center justify-center gap-2 pt-1">
+        <button onclick="cargarCatalogoEnVivo(true)" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-xl active:scale-95 transition-all">
+          Actualizar ahora
+        </button>
+        <button id="btnAbrirConfigEmpty" onclick="abrirModalConfigCatalogo()" class="hidden px-4 py-2 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-amber-300 text-xs font-bold rounded-xl active:scale-95 transition-all">
+          Configurar enlace
+        </button>
+      </div>
+    </div>
+  </main>
+
+  <!-- BARRA FLOTANTE INFERIOR DE CARRITO -->
+  <div id="floatingCartBar" class="fixed bottom-3 left-0 right-0 z-40 px-3.5 pointer-events-none">
+    <div class="max-w-md mx-auto pointer-events-auto">
+      <div onclick="abrirModalCarrito()" class="bg-slate-900/95 backdrop-blur-md border border-amber-500/40 rounded-3xl px-3.5 py-2.5 shadow-2xl shadow-black/70 flex items-center justify-between gap-3 cursor-pointer active:scale-[0.99] transition-all">
+        <div class="flex items-center gap-3 min-w-0">
+          <div class="relative w-10 h-10 rounded-full bg-slate-800 border border-slate-700 flex items-center justify-center text-white shrink-0">
+            <i data-lucide="shopping-bag" class="w-4 h-4 text-amber-400"></i>
+            <span id="bottomCartBadge" class="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 bg-amber-400 text-slate-950 font-black text-[10px] rounded-full flex items-center justify-center">0</span>
+          </div>
+          <div class="min-w-0">
+            <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Tu Pedido</div>
+            <div id="bottomCartSummary" class="text-xs font-black text-white truncate">0 productos</div>
+          </div>
+        </div>
+
+        <button type="button" onclick="event.stopPropagation(); abrirModalCarrito();" class="px-4 py-2 bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs rounded-full flex items-center gap-1.5 shadow-md shadow-amber-500/20 shrink-0 active:scale-95 transition-all">
+          <span id="bottomCartBtnLabel">Ver</span>
+          <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL CARRITO Y ENVÍO POR WHATSAPP -->
+  <div id="modalCarrito" class="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm hidden items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-slate-900 border-t sm:border border-slate-700 rounded-t-3xl sm:rounded-3xl max-w-md w-full max-h-[90vh] flex flex-col shadow-2xl animate-slide-up overflow-hidden">
+      <!-- Header Modal -->
+      <div class="px-4 py-3.5 border-b border-slate-800 flex items-center justify-between shrink-0 bg-slate-900">
+        <div class="flex items-center gap-2.5">
+          <div class="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-400">
+            <i data-lucide="shopping-bag" class="w-4 h-4"></i>
+          </div>
+          <div>
+            <h3 class="text-sm font-black text-white">Tu Carrito de Pedido</h3>
+            <p class="text-[11px] text-slate-400" id="modalCartHeaderSub">DC El Destape Licores</p>
+          </div>
+        </div>
+        <button onclick="cerrarModalCarrito()" class="w-8 h-8 rounded-full bg-slate-800 text-slate-400 hover:text-white flex items-center justify-center active:scale-90">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <!-- Lista de Items -->
+      <div id="modalCartItems" class="flex-1 overflow-y-auto p-4 space-y-2.5">
+        <!-- Renderizado por JS -->
+      </div>
+
+      <!-- Resumen y Botón WhatsApp -->
+      <div id="modalCartFooter" class="p-4 border-t border-slate-800 bg-slate-950/80 space-y-3 shrink-0">
+        <div class="grid grid-cols-1 gap-2 text-xs">
+          <input type="text" id="clienteNombrePedido" placeholder="Tu nombre (opcional)"
+            class="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl text-white placeholder-slate-500 focus:outline-none focus:border-amber-400">
+          <input type="text" id="clienteNotaPedido" placeholder="Nota o dirección de entrega (opcional)"
+            class="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl text-white placeholder-slate-500 focus:outline-none focus:border-amber-400">
+        </div>
+
+        <div class="flex items-center justify-between bg-slate-900 border border-slate-800 rounded-2xl px-3.5 py-2.5">
+          <div>
+            <span class="text-[11px] font-semibold text-slate-400 block">Total estimado</span>
+            <span id="modalCartTotalUSD" class="text-[10px] font-mono text-slate-400">$0.00 USD</span>
+          </div>
+          <div id="modalCartTotalCRC" class="text-lg font-black text-emerald-400 font-mono">₡0</div>
+        </div>
+
+        <div class="flex items-center gap-2">
+          <button onclick="vaciarCarrito()" title="Vaciar carrito" class="px-3 py-3 bg-slate-800 hover:bg-rose-950/80 border border-slate-700 hover:border-rose-500/40 text-slate-300 hover:text-rose-300 rounded-2xl text-xs font-bold active:scale-95 transition-all">
+            <i data-lucide="trash-2" class="w-4 h-4"></i>
+          </button>
+          <button onclick="enviarPedidoWhatsApp()" id="btnEnviarWhatsApp" class="flex-1 py-3 px-4 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-black text-xs rounded-2xl shadow-lg shadow-emerald-600/25 flex items-center justify-center gap-2 active:scale-95 transition-all">
+            <i data-lucide="send" class="w-4 h-4"></i>
+            <span>Enviar estos productos por WhatsApp</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL CONFIGURACIÓN DE ENLACE (SOLO SI SE ABRE SIN ?api=) -->
+  <div id="modalConfigCatalogo" class="fixed inset-0 z-50 bg-black/85 backdrop-blur-md hidden items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-700 rounded-3xl max-w-sm w-full p-5 space-y-4 shadow-2xl animate-pop-in">
+      <div class="flex items-center justify-between">
+        <div class="flex items-center gap-2.5">
+          <div class="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-400">
+            <i data-lucide="link" class="w-4 h-4"></i>
+          </div>
+          <div>
+            <h3 class="text-sm font-black text-white">Conectar Catálogo</h3>
+            <p class="text-[11px] text-slate-400">URL del Script de Catálogo</p>
+          </div>
+        </div>
+        <button onclick="cerrarModalConfigCatalogo()" class="w-8 h-8 rounded-full bg-slate-800 text-slate-400 hover:text-white flex items-center justify-center">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <p class="text-xs text-slate-300 leading-relaxed">
+        Pega la URL de implementación del script exclusivo del catálogo (o abre el enlace compartible generado desde la app principal).
+      </p>
+
+      <input type="url" id="inputCatalogoApiUrl" placeholder="https://script.google.com/macros/s/.../exec"
+        class="w-full px-3 py-2.5 bg-slate-950 border border-slate-700 rounded-xl text-xs text-white font-mono placeholder-slate-500 focus:outline-none focus:border-amber-400">
+
+      <button onclick="guardarConfigCatalogo()" class="w-full py-2.5 bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs rounded-xl active:scale-95 transition-all">
+        Guardar y Cargar Catálogo
+      </button>
+    </div>
+  </div>
+
+  <script src="app.js?v=20261127_3"></script>
+</body>
+</html>
