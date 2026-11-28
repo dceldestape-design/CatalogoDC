@@ -10,10 +10,15 @@
 // URL fija del Google Apps Script exclusivo del Catálogo Público
 const DEFAULT_CATALOGO_API_URL = "https://script.google.com/macros/s/AKfycbwGW3hTeY0Sc7xo_lO99x6C3XJX_doOD7m1-n375kFS6WTqj2I_SG9J6i-_4v0r9eZu/exec";
 
+const IMAGE_CACHE_NAME = "catalogo-dc-fotos-v1";
+
 const STORAGE_KEYS = {
   API_URL: "dc_catalogo_api_url",
   CART: "dc_catalogo_carrito_v1",
-  WA_OVERRIDE: "dc_catalogo_wa_override"
+  WA_OVERRIDE: "dc_catalogo_wa_override",
+  PRODUCTOS_CACHE: "dc_catalogo_productos_cache_v1",
+  CONFIG_CACHE: "dc_catalogo_config_cache_v1",
+  ULTIMA_SYNC: "dc_catalogo_ultima_sync_ts"
 };
 
 const fmtCRC = (n) =>
@@ -42,10 +47,11 @@ let catState = {
 };
 
 // ==========================================================================
-// INICIALIZACIÓN Y SINCRONIZACIÓN AUTOMÁTICA AL ENTRAR AL LINK
+// INICIALIZACIÓN (CACHÉ INSTANTÁNEO + SINCRONIZACIÓN SILENCIOSA EN 2DO PLANO)
 // ==========================================================================
 document.addEventListener("DOMContentLoaded", () => {
   inicializarParametrosYEstado();
+  const tieneCacheLocal = cargarCatalogoDesdeCacheLocal();
   inicializarIconos();
   renderizarCarritoUI();
 
@@ -53,16 +59,44 @@ document.addEventListener("DOMContentLoaded", () => {
     navigator.serviceWorker.register("./sw.js").then((reg) => reg.update()).catch(() => {});
   }
 
-  // Sincronización OBLIGATORIA siempre al momento de entrar al link
+  if (tieneCacheLocal) {
+    // Ya pintamos todo de inmediato desde caché local (sin esperar internet)
+    aplicarBrandingHeader();
+    sincronizarPreciosEnCarrito();
+    renderizarCatalogo();
+    actualizarSubtituloCache();
+
+    // Pre-cargar fotos faltantes en segundo plano si hay red
+    if (navigator.onLine) {
+      setTimeout(() => precargarFotosEnSegundoPlano(catState.productos), 1200);
+    }
+  }
+
+  // Sincronizar en segundo plano (sin bloquear ni saltar la pantalla) si hay URL e internet
   if (catState.apiUrl) {
-    cargarCatalogoEnVivo(false);
+    if (navigator.onLine) {
+      cargarCatalogoEnVivo(false);
+    } else if (!tieneCacheLocal) {
+      mostrarErrorSinRedSinCache();
+    }
   } else {
     mostrarEstadoSinUrl();
   }
 
-  // Si el cliente vuelve a la pestaña del catálogo, refrescar precios/productos en vivo
+  // Detectores de conexión en tiempo real
+  window.addEventListener("online", () => {
+    if (catState.apiUrl && !catState.cargando) {
+      cargarCatalogoEnVivo(false);
+    }
+  });
+
+  window.addEventListener("offline", () => {
+    actualizarSubtituloCache();
+  });
+
+  // Si el cliente vuelve a la pestaña del catálogo y hay internet, actualizar silenciosamente en segundo plano
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible" && catState.apiUrl && !catState.cargando) {
+    if (document.visibilityState === "visible" && catState.apiUrl && navigator.onLine && !catState.cargando) {
       cargarCatalogoEnVivo(false);
     }
   });
@@ -116,12 +150,131 @@ function guardarCarritoLocal() {
   } catch (e) {}
 }
 
+function cargarCatalogoDesdeCacheLocal() {
+  try {
+    const rawProds = localStorage.getItem(STORAGE_KEYS.PRODUCTOS_CACHE);
+    const rawCfg = localStorage.getItem(STORAGE_KEYS.CONFIG_CACHE);
+    if (rawCfg) {
+      const parsedCfg = JSON.parse(rawCfg);
+      if (parsedCfg && typeof parsedCfg === "object") {
+        const urlWa = new URLSearchParams(window.location.search).get("wa");
+        if (parsedCfg.nombreNegocio) catState.config.nombreNegocio = parsedCfg.nombreNegocio;
+        if (!urlWa && parsedCfg.whatsappNegocio) catState.config.whatsappNegocio = parsedCfg.whatsappNegocio;
+      }
+    }
+    if (rawProds) {
+      const lista = JSON.parse(rawProds);
+      if (Array.isArray(lista) && lista.length > 0) {
+        catState.productos = lista;
+        return true;
+      }
+    }
+  } catch (e) {
+    console.warn("[CATALOGO CACHE] Error leyendo caché local:", e);
+  }
+  return false;
+}
+
+function guardarCatalogoEnCacheLocal(productos, config) {
+  try {
+    localStorage.setItem(STORAGE_KEYS.PRODUCTOS_CACHE, JSON.stringify(productos || []));
+    localStorage.setItem(STORAGE_KEYS.CONFIG_CACHE, JSON.stringify(config || {}));
+    localStorage.setItem(STORAGE_KEYS.ULTIMA_SYNC, Date.now().toString());
+  } catch (e) {
+    console.warn("[CATALOGO CACHE] Error guardando caché local:", e);
+  }
+}
+
+function actualizarSubtituloCache() {
+  const sub = document.getElementById("catSyncSubtitle");
+  if (!sub) return;
+  const ts = parseInt(localStorage.getItem(STORAGE_KEYS.ULTIMA_SYNC) || "0", 10);
+  if (!navigator.onLine) {
+    sub.textContent = catState.productos.length > 0 ? "Modo sin internet • Caché local" : "Sin conexión a internet";
+    return;
+  }
+  if (ts > 0) {
+    const hora = new Date(ts).toLocaleTimeString("es-CR", { hour: "2-digit", minute: "2-digit" });
+    sub.textContent = `Actualizado • ${hora}`;
+  } else {
+    sub.textContent = "Catálogo oficial • En vivo";
+  }
+}
+
+function mostrarErrorSinRedSinCache() {
+  const loading = document.getElementById("catalogoLoading");
+  const secDisp = document.getElementById("catalogoSectionDisponibles");
+  const secBajo = document.getElementById("catalogoSectionBajoPedido");
+  const empty = document.getElementById("catalogoEmpty");
+  if (loading) loading.classList.add("hidden");
+  if (secDisp) secDisp.classList.add("hidden");
+  if (secBajo) secBajo.classList.add("hidden");
+  if (empty) empty.classList.remove("hidden");
+  document.getElementById("catalogoEmptyTitle").textContent = "Sin conexión a internet";
+  document.getElementById("catalogoEmptyDesc").textContent = "Conéctate una primera vez para descargar el catálogo y las fotos en tu teléfono.";
+  document.getElementById("btnAbrirConfigEmpty")?.classList.add("hidden");
+  actualizarSubtituloCache();
+}
+
 // ==========================================================================
-// SINCRONIZACIÓN EN VIVO CON EL SHEETS DEL CATÁLOGO
+// SINCRONIZACIÓN SILENCIOSA EN SEGUNDO PLANO + PRECARGA DE FOTOS OFFLINE
 // ==========================================================================
+let _prefechandoFotos = false;
+async function precargarFotosEnSegundoPlano(listaProductos = []) {
+  if (_prefechandoFotos || !navigator.onLine || !("caches" in window)) return;
+  _prefechandoFotos = true;
+
+  try {
+    const imgCache = await caches.open(IMAGE_CACHE_NAME);
+    const urls = [];
+    const vistos = new Set();
+
+    listaProductos.forEach((p) => {
+      const url = formatearUrlImagen(p && p.imagenUrl);
+      if (url && !url.startsWith("data:") && !vistos.has(url)) {
+        vistos.add(url);
+        urls.push(url);
+      }
+    });
+
+    // Descargar en lotes pequeños de 3 imágenes para no saturar la red ni congelar la UI
+    for (let i = 0; i < urls.length; i += 3) {
+      if (!navigator.onLine) break;
+      const lote = urls.slice(i, i + 3);
+      await Promise.allSettled(
+        lote.map(async (u) => {
+          const yaEsta = await imgCache.match(u, { ignoreVary: true });
+          if (yaEsta) return;
+          try {
+            const resp = await fetch(new Request(u, { mode: "no-cors" }));
+            if (resp && (resp.ok || resp.type === "opaque")) {
+              await imgCache.put(u, resp);
+            }
+          } catch (e) {}
+        })
+      );
+      await new Promise((r) => setTimeout(r, 120));
+    }
+  } catch (e) {
+    console.warn("[CATALOGO FOTOS CACHE]", e);
+  } finally {
+    _prefechandoFotos = false;
+  }
+}
+
 async function cargarCatalogoEnVivo(mostrarFeedback = false) {
   if (!catState.apiUrl) {
     mostrarEstadoSinUrl();
+    return;
+  }
+
+  if (!navigator.onLine) {
+    actualizarSubtituloCache();
+    if (catState.productos.length === 0) {
+      mostrarErrorSinRedSinCache();
+    } else if (mostrarFeedback) {
+      mostrarToast("Sin internet: mostrando catálogo y fotos en caché 💾", "info");
+    }
     return;
   }
 
@@ -132,10 +285,11 @@ async function cargarCatalogoEnVivo(mostrarFeedback = false) {
   const secDisp = document.getElementById("catalogoSectionDisponibles");
   const secBajo = document.getElementById("catalogoSectionBajoPedido");
   const empty = document.getElementById("catalogoEmpty");
+  const yaRenderizado = catState.productos.length > 0;
 
   if (icon) icon.classList.add("animate-spin");
-  if (sub) sub.textContent = "Actualizando catálogo...";
-  if (catState.productos.length === 0) {
+  if (!yaRenderizado) {
+    if (sub) sub.textContent = "Cargando catálogo...";
     if (loading) loading.classList.remove("hidden");
     if (secDisp) secDisp.classList.add("hidden");
     if (secBajo) secBajo.classList.add("hidden");
@@ -153,7 +307,7 @@ async function cargarCatalogoEnVivo(mostrarFeedback = false) {
     }
 
     const lista = Array.isArray(json.data.productos) ? json.data.productos : [];
-    catState.productos = lista
+    const nuevosProductos = lista
       .filter((p) => p && (p.nombre || p.codigo))
       .map((p) => ({
         codigo: String(p.codigo || p.nombre || "").trim().toUpperCase(),
@@ -168,30 +322,51 @@ async function cargarCatalogoEnVivo(mostrarFeedback = false) {
         return a.nombre.localeCompare(b.nombre, "es");
       });
 
+    const nuevaConfig = { ...catState.config };
     if (json.data.config) {
       if (json.data.config.nombreNegocio) {
-        catState.config.nombreNegocio = String(json.data.config.nombreNegocio).trim();
+        nuevaConfig.nombreNegocio = String(json.data.config.nombreNegocio).trim();
       }
       // Priorizar parámetro ?wa= solo si vino explícitamente en esta visita, de lo contrario usar el registrado en la app
       const urlWa = new URLSearchParams(window.location.search).get("wa");
       if (!urlWa && json.data.config.whatsappNegocio) {
-        catState.config.whatsappNegocio = String(json.data.config.whatsappNegocio).trim();
+        nuevaConfig.whatsappNegocio = String(json.data.config.whatsappNegocio).trim();
       }
     }
 
-    sincronizarPreciosEnCarrito();
-    aplicarBrandingHeader();
-    renderizarCatalogo();
+    const cambioProductos = JSON.stringify(nuevosProductos) !== JSON.stringify(catState.productos);
+    const cambioConfig = JSON.stringify(nuevaConfig) !== JSON.stringify(catState.config);
 
-    const hora = new Date().toLocaleTimeString("es-CR", { hour: "2-digit", minute: "2-digit" });
-    if (sub) sub.textContent = `Actualizado • ${hora}`;
+    // Guardar siempre el caché actualizado
+    guardarCatalogoEnCacheLocal(nuevosProductos, nuevaConfig);
+
+    // Solo re-renderizar si es primera carga o si realmente cambió algo, preservando el scroll para evitar saltos de pantalla
+    if (!yaRenderizado || cambioProductos || cambioConfig) {
+      const scrollActual = window.scrollY;
+      catState.productos = nuevosProductos;
+      catState.config = nuevaConfig;
+
+      sincronizarPreciosEnCarrito();
+      aplicarBrandingHeader();
+      renderizarCatalogo();
+
+      if (yaRenderizado && scrollActual > 0) {
+        requestAnimationFrame(() => window.scrollTo(0, scrollActual));
+      }
+    }
+
+    actualizarSubtituloCache();
+
+    // Precargar todas las fotos nuevas o faltantes en segundo plano para uso 100% offline
+    setTimeout(() => precargarFotosEnSegundoPlano(catState.productos), 500);
+
     if (mostrarFeedback) {
       mostrarToast(`Catálogo actualizado (${catState.productos.length} productos)`, "success");
     }
   } catch (err) {
     console.error("[CATALOGO] Error cargando en vivo:", err);
-    if (sub) sub.textContent = "Error al conectar";
-    if (catState.productos.length === 0) {
+    if (!yaRenderizado) {
+      if (sub) sub.textContent = "Error al conectar";
       if (loading) loading.classList.add("hidden");
       if (secDisp) secDisp.classList.add("hidden");
       if (secBajo) secBajo.classList.add("hidden");
@@ -199,9 +374,15 @@ async function cargarCatalogoEnVivo(mostrarFeedback = false) {
       document.getElementById("catalogoEmptyTitle").textContent = "No se pudo cargar el catálogo";
       document.getElementById("catalogoEmptyDesc").textContent = "Verifica tu conexión a internet o la URL del catálogo.";
       document.getElementById("btnAbrirConfigEmpty")?.classList.remove("hidden");
-    }
-    if (mostrarFeedback) {
-      mostrarToast("No se pudo actualizar el catálogo.", "error");
+      if (mostrarFeedback) {
+        mostrarToast("No se pudo actualizar el catálogo.", "error");
+      }
+    } else {
+      // Si ya tenía caché renderizado, no molestar ni borrar la pantalla
+      actualizarSubtituloCache();
+      if (mostrarFeedback) {
+        mostrarToast("Sin respuesta de red: manteniendo caché local 💾", "info");
+      }
     }
   } finally {
     catState.cargando = false;
@@ -671,7 +852,30 @@ function enviarPedidoWhatsApp() {
     ? `https://wa.me/${waDigits}?text=${encoded}`
     : `https://wa.me/?text=${encoded}`;
 
-  window.open(waUrl, "_blank");
+  // 1. Trasladar el mensaje completo a WhatsApp
+  const win = window.open(waUrl, "_blank");
+
+  // 2. Vaciar el carrito automáticamente una vez armado y enviado a WhatsApp
+  limpiarCarritoDespuesDeEnvio();
+
+  if (!win) {
+    // Respaldo si el navegador/PWA bloqueó ventanas emergentes
+    window.location.href = waUrl;
+  }
+}
+
+function limpiarCarritoDespuesDeEnvio() {
+  catState.carrito = {};
+  guardarCarritoLocal();
+
+  const notaEl = document.getElementById("clienteNotaPedido");
+  if (notaEl) notaEl.value = "";
+
+  cerrarModalCarrito();
+  renderizarCatalogo();
+  renderizarCarritoUI();
+  renderizarModalCarritoItems();
+  mostrarToast("Mensaje cargado en WhatsApp. Carrito limpiado ✅", "success");
 }
 
 // ==========================================================================
