@@ -1,4 +1,4 @@
-const CACHE_NAME = 'catalogo-dc-v5';
+const CACHE_NAME = 'catalogo-dc-v6';
 const IMAGE_CACHE_NAME = 'catalogo-dc-fotos-v1';
 
 const ASSETS_TO_CACHE = [

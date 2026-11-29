@@ -81,7 +81,36 @@
   </div>
 
   <!-- MAIN CONTENT -->
-  <main class="max-w-md mx-auto px-3.5 pt-4 space-y-3.5">
+  <main class="max-w-md mx-auto px-3.5 pt-3.5 space-y-3.5">
+
+    <!-- BANNER DESTACADO: PUNTOS + 3 PRODUCTOS DE PRESENTACIÓN -->
+    <section id="catalogoHeroBanner" class="hidden relative overflow-hidden rounded-3xl bg-gradient-to-br from-slate-900 via-[#0f172a] to-slate-950 border border-amber-500/35 px-4 pt-4 pb-0 shadow-2xl">
+      <div class="relative z-10">
+        <div class="flex items-center gap-2">
+          <span class="w-4 h-[2px] bg-amber-400 rounded-full"></span>
+          <span class="text-[9.5px] font-extrabold uppercase tracking-widest text-amber-400">Club DC El Destape</span>
+        </div>
+
+        <h2 class="text-lg font-black text-white leading-snug tracking-tight mt-1.5">
+          Recuerda que por más compras <span class="text-amber-400 italic">acumulas puntos.</span>
+        </h2>
+        <p class="text-[11px] text-slate-300 leading-relaxed mt-1">
+          Cada botella suma beneficios para tus próximos pedidos y entregas directas.
+        </p>
+
+        <div class="mt-2.5 flex items-center gap-2">
+          <button type="button" onclick="irACatalogoDisponibles()" class="px-3.5 py-1.5 bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-[11px] rounded-full inline-flex items-center gap-1.5 shadow-md shadow-amber-500/20 active:scale-95 transition-all">
+            <span>Explorar catálogo</span>
+            <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
+          </button>
+        </div>
+      </div>
+
+      <!-- 3 Arcos de Presentación (Izquierda: Recién ingresado | Centro: Aleatorio | Derecha: Mayor inventario) -->
+      <div id="heroBannerShowcase" class="grid grid-cols-3 items-end gap-2 mt-3.5 pt-1">
+        <!-- Renderizado por JS -->
+      </div>
+    </section>
 
     <!-- Encabezado General -->
     <div class="flex items-end justify-between gap-2">
@@ -284,6 +313,6 @@
     </div>
   </div>
 
-  <script src="app.js?v=20261128_2"></script>
+  <script src="app.js?v=20261128_3"></script>
 </body>
 </html>

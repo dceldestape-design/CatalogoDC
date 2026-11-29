@@ -41,8 +41,11 @@ let catState = {
   carrito: {}, // Mapa { [codigo]: { codigo, nombre, precioVentaCRC, precioVentaUSD, imagenUrl, cantidad } }
   config: {
     nombreNegocio: "DC El Destape",
-    whatsappNegocio: "+506 8992-7936"
+    whatsappNegocio: "+506 8992-7936",
+    codigoReciente: "",
+    codigoMayorStock: ""
   },
+  bannerCentroCodigo: "", // Se elige al azar al cargar para cambiar en cada apertura sin parpadear al tocar + / -
   cargando: false
 };
 
@@ -160,6 +163,8 @@ function cargarCatalogoDesdeCacheLocal() {
         const urlWa = new URLSearchParams(window.location.search).get("wa");
         if (parsedCfg.nombreNegocio) catState.config.nombreNegocio = parsedCfg.nombreNegocio;
         if (!urlWa && parsedCfg.whatsappNegocio) catState.config.whatsappNegocio = parsedCfg.whatsappNegocio;
+        if (parsedCfg.codigoReciente) catState.config.codigoReciente = String(parsedCfg.codigoReciente).trim().toUpperCase();
+        if (parsedCfg.codigoMayorStock) catState.config.codigoMayorStock = String(parsedCfg.codigoMayorStock).trim().toUpperCase();
       }
     }
     if (rawProds) {
@@ -331,6 +336,12 @@ async function cargarCatalogoEnVivo(mostrarFeedback = false) {
       const urlWa = new URLSearchParams(window.location.search).get("wa");
       if (!urlWa && json.data.config.whatsappNegocio) {
         nuevaConfig.whatsappNegocio = String(json.data.config.whatsappNegocio).trim();
+      }
+      if (json.data.config.codigoReciente !== undefined) {
+        nuevaConfig.codigoReciente = String(json.data.config.codigoReciente || "").trim().toUpperCase();
+      }
+      if (json.data.config.codigoMayorStock !== undefined) {
+        nuevaConfig.codigoMayorStock = String(json.data.config.codigoMayorStock || "").trim().toUpperCase();
       }
     }
 
@@ -572,7 +583,86 @@ function construirTarjetaProductoCatalogo(p) {
   `;
 }
 
+function irACatalogoDisponibles() {
+  const sec = document.getElementById("catalogoSectionDisponibles") || document.getElementById("catalogoCountBadge");
+  if (sec) sec.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function enfocarProductoBanner(codigo) {
+  const prod = (catState.productos || []).find((p) => p.codigo === codigo);
+  if (!prod) {
+    irACatalogoDisponibles();
+    return;
+  }
+  const input = document.getElementById("searchCatalogo");
+  if (input) input.value = prod.nombre;
+  filtrarCatalogo(prod.nombre);
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+function renderizarBannerDestacados() {
+  const banner = document.getElementById("catalogoHeroBanner");
+  const showcase = document.getElementById("heroBannerShowcase");
+  if (!banner || !showcase) return;
+
+  const hayBusqueda = catState.busqueda.trim().length > 0;
+  const conFoto = (catState.productos || []).filter((p) => !!formatearUrlImagen(p.imagenUrl));
+  if (hayBusqueda || conFoto.length === 0) {
+    banner.classList.add("hidden");
+    return;
+  }
+
+  banner.classList.remove("hidden");
+
+  // 1. Lado izquierdo: Producto recién ingresado
+  const codRec = (catState.config.codigoReciente || "").toUpperCase();
+  let prodIzq = conFoto.find((p) => p.codigo === codRec) || conFoto.find((p) => p.disponible !== false) || conFoto[0];
+
+  // 2. Lado derecho: Producto con mayor inventario
+  const codMax = (catState.config.codigoMayorStock || "").toUpperCase();
+  let prodDer = conFoto.find((p) => p.codigo === codMax && p.codigo !== prodIzq.codigo)
+    || conFoto.find((p) => p.codigo === codMax)
+    || conFoto.find((p) => p.disponible !== false && p.codigo !== prodIzq.codigo)
+    || conFoto[conFoto.length - 1]
+    || prodIzq;
+
+  // 3. Centro: Uno al azar de los que tienen foto (se mantiene estable durante esta apertura y cambia al recargar)
+  const poolCentro = conFoto.filter((p) => p.codigo !== prodIzq.codigo && p.codigo !== prodDer.codigo);
+  const poolFinal = poolCentro.length > 0 ? poolCentro : conFoto;
+
+  let prodCentro = poolFinal.find((p) => p.codigo === catState.bannerCentroCodigo);
+  if (!prodCentro) {
+    prodCentro = poolFinal[Math.floor(Math.random() * poolFinal.length)];
+    catState.bannerCentroCodigo = prodCentro ? prodCentro.codigo : "";
+  }
+
+  const construirArco = (prod, rol, esCentro = false) => {
+    const imgUrl = formatearUrlImagen(prod.imagenUrl);
+    const nombreEsc = escaparHtml(prod.nombre);
+    const codEsc = escaparHtml(prod.codigo);
+    const alturaCls = esCentro ? "h-28 pb-2 pt-3 border-amber-400/50 bg-gradient-to-b from-amber-500/15 via-slate-800/95 to-slate-950 shadow-lg shadow-amber-500/10" : "h-24 pb-1.5 pt-2.5 border-amber-500/30 bg-gradient-to-b from-slate-800/90 to-slate-950";
+    const badgeCls = esCentro ? "text-amber-300 bg-amber-950/90 border-amber-400/40" : "text-slate-300 bg-slate-900/90 border-slate-700/80";
+
+    return `
+      <button type="button" onclick="enfocarProductoBanner('${codEsc}')" title="${nombreEsc}"
+        class="group relative flex flex-col items-center justify-end rounded-t-full border border-b-0 ${alturaCls} px-2 overflow-hidden active:scale-95 transition-all">
+        <span class="text-[7.5px] font-black uppercase tracking-wider px-1.5 py-0.2 rounded-full border ${badgeCls} mb-1 shrink-0">${rol}</span>
+        <div class="w-full flex-1 flex items-center justify-center overflow-hidden">
+          <img src="${escaparHtml(imgUrl)}" alt="${nombreEsc}" loading="eager"
+            class="max-h-full max-w-full object-contain drop-shadow-md group-hover:scale-105 transition-transform">
+        </div>
+      </button>
+    `;
+  };
+
+  showcase.innerHTML =
+    construirArco(prodIzq, "Nuevo", false) +
+    construirArco(prodCentro, "Destacado", true) +
+    construirArco(prodDer, "Más Stock", false);
+}
+
 function renderizarCatalogo() {
+  renderizarBannerDestacados();
   const secDisp = document.getElementById("catalogoSectionDisponibles");
   const secBajo = document.getElementById("catalogoSectionBajoPedido");
   const gridDisp = document.getElementById("catalogoGridDisponibles");
