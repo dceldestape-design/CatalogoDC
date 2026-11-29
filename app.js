@@ -18,7 +18,8 @@ const STORAGE_KEYS = {
   WA_OVERRIDE: "dc_catalogo_wa_override",
   PRODUCTOS_CACHE: "dc_catalogo_productos_cache_v1",
   CONFIG_CACHE: "dc_catalogo_config_cache_v1",
-  ULTIMA_SYNC: "dc_catalogo_ultima_sync_ts"
+  ULTIMA_SYNC: "dc_catalogo_ultima_sync_ts",
+  VISITOR_ID: "dc_cat_vid_v1"
 };
 
 const fmtCRC = (n) =>
@@ -43,10 +44,14 @@ let catState = {
     nombreNegocio: "DC El Destape",
     whatsappNegocio: "+506 8992-7936",
     codigoReciente: "",
+    codigoMasVendido: "",
     codigoMayorStock: ""
   },
   bannerCentroCodigo: "", // Se elige al azar al cargar para cambiar en cada apertura sin parpadear al tocar + / -
-  cargando: false
+  cargando: false,
+  visitorId: "",
+  visitaRegistradaEnSesion: false,
+  consultasEnviadas: {}
 };
 
 // ==========================================================================
@@ -137,6 +142,44 @@ function inicializarParametrosYEstado() {
   } catch (e) {
     catState.carrito = {};
   }
+
+  catState.visitorId = obtenerOCrearVisitorIdCatalogo();
+}
+
+function obtenerOCrearVisitorIdCatalogo() {
+  try {
+    const existing = (localStorage.getItem(STORAGE_KEYS.VISITOR_ID) || "").trim();
+    if (existing) return existing;
+    const nuevo = "v_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 7);
+    localStorage.setItem(STORAGE_KEYS.VISITOR_ID, nuevo);
+    return nuevo;
+  } catch (e) {
+    return "v_" + Math.random().toString(36).slice(2, 9);
+  }
+}
+
+let searchTrackTimer = null;
+function registrarConsultaCatalogo(tipo, codigoOTermino, nombreMostrado = "") {
+  if (!catState.apiUrl || !navigator.onLine) return;
+  const tipoNorm = String(tipo || "PRODUCTO").toUpperCase() === "BUSQUEDA" ? "BUSQUEDA" : "PRODUCTO";
+  const claveRaw = String(codigoOTermino || "").trim();
+  if (!claveRaw) return;
+  const dedupKey = `${tipoNorm}:${claveRaw.toUpperCase()}`;
+  if (catState.consultasEnviadas[dedupKey]) return;
+  catState.consultasEnviadas[dedupKey] = true;
+
+  try {
+    const sep = catState.apiUrl.includes("?") ? "&" : "?";
+    const qs = [
+      `action=registrarConsulta`,
+      `tipo=${encodeURIComponent(tipoNorm)}`,
+      `codigo=${encodeURIComponent(claveRaw)}`,
+      `nombre=${encodeURIComponent(String(nombreMostrado || claveRaw).trim())}`,
+      `vid=${encodeURIComponent(catState.visitorId || obtenerOCrearVisitorIdCatalogo())}`,
+      `t=${Date.now()}`
+    ].join("&");
+    fetch(`${catState.apiUrl}${sep}${qs}`, { keepalive: true }).catch(() => {});
+  } catch (e) {}
 }
 
 function inicializarIconos() {
@@ -164,6 +207,7 @@ function cargarCatalogoDesdeCacheLocal() {
         if (parsedCfg.nombreNegocio) catState.config.nombreNegocio = parsedCfg.nombreNegocio;
         if (!urlWa && parsedCfg.whatsappNegocio) catState.config.whatsappNegocio = parsedCfg.whatsappNegocio;
         if (parsedCfg.codigoReciente) catState.config.codigoReciente = String(parsedCfg.codigoReciente).trim().toUpperCase();
+        if (parsedCfg.codigoMasVendido) catState.config.codigoMasVendido = String(parsedCfg.codigoMasVendido).trim().toUpperCase();
         if (parsedCfg.codigoMayorStock) catState.config.codigoMayorStock = String(parsedCfg.codigoMayorStock).trim().toUpperCase();
       }
     }
@@ -303,12 +347,19 @@ async function cargarCatalogoEnVivo(mostrarFeedback = false) {
 
   try {
     const sep = catState.apiUrl.includes("?") ? "&" : "?";
-    const url = `${catState.apiUrl}${sep}action=getCatalogo&t=${Date.now()}`;
+    const contarVisitaAhora = !catState.visitaRegistradaEnSesion;
+    const vid = encodeURIComponent(catState.visitorId || obtenerOCrearVisitorIdCatalogo());
+    const visitaParam = contarVisitaAhora ? `&contarVisita=1&vid=${vid}` : `&contarVisita=0&vid=${vid}`;
+    const url = `${catState.apiUrl}${sep}action=getCatalogo${visitaParam}&t=${Date.now()}`;
     const resp = await fetch(url, { cache: "no-store" });
     const json = await resp.json();
 
     if (!json || !json.success || !json.data) {
       throw new Error((json && json.error) || "Respuesta inválida del catálogo");
+    }
+
+    if (contarVisitaAhora) {
+      catState.visitaRegistradaEnSesion = true;
     }
 
     const lista = Array.isArray(json.data.productos) ? json.data.productos : [];
@@ -339,6 +390,9 @@ async function cargarCatalogoEnVivo(mostrarFeedback = false) {
       }
       if (json.data.config.codigoReciente !== undefined) {
         nuevaConfig.codigoReciente = String(json.data.config.codigoReciente || "").trim().toUpperCase();
+      }
+      if (json.data.config.codigoMasVendido !== undefined) {
+        nuevaConfig.codigoMasVendido = String(json.data.config.codigoMasVendido || "").trim().toUpperCase();
       }
       if (json.data.config.codigoMayorStock !== undefined) {
         nuevaConfig.codigoMayorStock = String(json.data.config.codigoMayorStock || "").trim().toUpperCase();
@@ -494,7 +548,7 @@ function escaparHtml(str = "") {
 // ==========================================================================
 // RENDERIZADO DEL CATÁLOGO Y BÚSQUEDA
 // ==========================================================================
-function filtrarCatalogo(texto) {
+function filtrarCatalogo(texto, esFocoDirecto = false) {
   catState.busqueda = String(texto || "");
   const btnClear = document.getElementById("btnClearSearch");
   if (btnClear) {
@@ -502,6 +556,14 @@ function filtrarCatalogo(texto) {
     else btnClear.classList.add("hidden");
   }
   renderizarCatalogo();
+
+  clearTimeout(searchTrackTimer);
+  const termino = catState.busqueda.trim();
+  if (!esFocoDirecto && termino.length >= 3) {
+    searchTrackTimer = setTimeout(() => {
+      registrarConsultaCatalogo("BUSQUEDA", termino.toLowerCase(), termino);
+    }, 1300);
+  }
 }
 
 function limpiarBusquedaCatalogo() {
@@ -563,7 +625,7 @@ function construirTarjetaProductoCatalogo(p) {
 
   return `
     <div class="group bg-slate-900/95 border ${qty > 0 ? "border-amber-400/70 shadow-amber-500/10" : "border-slate-800"} rounded-2xl p-2.5 flex flex-col justify-between shadow-lg transition-all">
-      <div>
+      <div onclick="abrirDetalleProducto('${codEsc}')" class="cursor-pointer">
         <div class="aspect-square w-full rounded-xl bg-slate-950/90 border border-slate-800/80 overflow-hidden flex items-center justify-center p-2">
           ${mediaHtml}
         </div>
@@ -584,7 +646,7 @@ function construirTarjetaProductoCatalogo(p) {
 }
 
 function irACatalogoDisponibles() {
-  const sec = document.getElementById("catalogoSectionDisponibles") || document.getElementById("catalogoCountBadge");
+  const sec = document.getElementById("catalogoHeaderCatalogo") || document.getElementById("catalogoSectionDisponibles");
   if (sec) sec.scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
@@ -594,10 +656,74 @@ function enfocarProductoBanner(codigo) {
     irACatalogoDisponibles();
     return;
   }
+  registrarConsultaCatalogo("PRODUCTO", prod.codigo, prod.nombre);
   const input = document.getElementById("searchCatalogo");
   if (input) input.value = prod.nombre;
-  filtrarCatalogo(prod.nombre);
+  filtrarCatalogo(prod.nombre, true);
   window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+let prodDetalleActualCodigo = "";
+function abrirDetalleProducto(codigo) {
+  const prod = (catState.productos || []).find((p) => p.codigo === codigo);
+  if (!prod) return;
+
+  prodDetalleActualCodigo = prod.codigo;
+  registrarConsultaCatalogo("PRODUCTO", prod.codigo, prod.nombre);
+
+  const modal = document.getElementById("modalProductoDetalle");
+  if (!modal) return;
+
+  const imgUrl = formatearUrlImagen(prod.imagenUrl);
+  const imgCont = document.getElementById("detProdImagenCont");
+  if (imgCont) {
+    imgCont.innerHTML = imgUrl
+      ? `<img src="${escaparHtml(imgUrl)}" alt="${escaparHtml(prod.nombre)}" class="w-full h-full object-contain rounded-xl">`
+      : `<i data-lucide="wine" class="w-16 h-16 text-amber-500/40"></i>`;
+  }
+
+  const nomEl = document.getElementById("detProdNombre");
+  const crcEl = document.getElementById("detProdPrecioCRC");
+  const usdEl = document.getElementById("detProdPrecioUSD");
+  const badgeEl = document.getElementById("detProdBadge");
+  if (nomEl) nomEl.textContent = prod.nombre;
+  if (crcEl) crcEl.textContent = prod.precioVentaCRC > 0 ? fmtCRC(prod.precioVentaCRC) : "Consultar";
+  if (usdEl) usdEl.textContent = prod.precioVentaUSD > 0 ? `${fmtUSD(prod.precioVentaUSD)} USD` : "";
+  if (badgeEl) {
+    badgeEl.innerHTML = prod.disponible === false
+      ? `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-950/90 border border-amber-500/40 text-[11px] font-bold text-amber-300"><i data-lucide="clock" class="w-3 h-3"></i> Bajo pedido • ~1 semana</span>`
+      : `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-950/90 border border-emerald-500/40 text-[11px] font-bold text-emerald-300"><i data-lucide="check-circle-2" class="w-3 h-3"></i> Disponible • Entrega inmediata</span>`;
+  }
+
+  actualizarBotonDetalleProducto();
+  modal.classList.remove("hidden");
+  modal.classList.add("flex");
+  inicializarIconos();
+}
+
+function actualizarBotonDetalleProducto() {
+  const actCont = document.getElementById("detProdAccionCont");
+  if (!actCont || !prodDetalleActualCodigo) return;
+  const qty = catState.carrito[prodDetalleActualCodigo] ? Number(catState.carrito[prodDetalleActualCodigo].cantidad) || 0 : 0;
+  const codEsc = escaparHtml(prodDetalleActualCodigo);
+  if (qty <= 0) {
+    actCont.innerHTML = `<button type="button" onclick="cambiarCantidadCarrito('${codEsc}', 1)" class="w-full py-3 bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs uppercase tracking-wider rounded-2xl shadow-lg shadow-amber-500/20 flex items-center justify-center gap-2 active:scale-95 transition-all"><i data-lucide="plus" class="w-4 h-4"></i><span>Agregar al pedido</span></button>`;
+  } else {
+    actCont.innerHTML = `
+      <div class="w-full flex items-center justify-between bg-slate-950 border border-amber-500/40 rounded-2xl p-1.5 gap-2">
+        <button type="button" onclick="cambiarCantidadCarrito('${codEsc}', -1)" class="w-10 h-10 rounded-xl bg-slate-800 hover:bg-rose-950/90 border border-slate-700 text-white flex items-center justify-center active:scale-90 transition-all"><i data-lucide="minus" class="w-4 h-4"></i></button>
+        <div class="text-center"><div class="text-sm font-black font-mono text-amber-300">${qty} en tu pedido</div></div>
+        <button type="button" onclick="cambiarCantidadCarrito('${codEsc}', 1)" class="w-10 h-10 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 flex items-center justify-center active:scale-90 transition-all"><i data-lucide="plus" class="w-4 h-4"></i></button>
+      </div>`;
+  }
+  inicializarIconos();
+}
+
+function cerrarDetalleProducto() {
+  const modal = document.getElementById("modalProductoDetalle");
+  if (!modal) return;
+  modal.classList.add("hidden");
+  modal.classList.remove("flex");
 }
 
 function renderizarBannerDestacados() {
@@ -614,51 +740,55 @@ function renderizarBannerDestacados() {
 
   banner.classList.remove("hidden");
 
-  // 1. Lado izquierdo: Producto recién ingresado
+  // 1. Lado izquierdo: Producto recién creado/agregado al catálogo
   const codRec = (catState.config.codigoReciente || "").toUpperCase();
   let prodIzq = conFoto.find((p) => p.codigo === codRec) || conFoto.find((p) => p.disponible !== false) || conFoto[0];
 
-  // 2. Lado derecho: Producto con mayor inventario
+  // 2. Centro: Producto más vendido (revisado desde el historial de ventas; respaldo aleatorio si no hay dato aún)
+  const codMasVend = (catState.config.codigoMasVendido || "").toUpperCase();
+  let prodCentro = conFoto.find((p) => p.codigo === codMasVend && p.codigo !== prodIzq.codigo)
+    || conFoto.find((p) => p.codigo === codMasVend);
+
+  if (!prodCentro) {
+    const poolCentro = conFoto.filter((p) => p.codigo !== prodIzq.codigo);
+    const poolFinal = poolCentro.length > 0 ? poolCentro : conFoto;
+    prodCentro = poolFinal.find((p) => p.codigo === catState.bannerCentroCodigo);
+    if (!prodCentro) {
+      prodCentro = poolFinal[Math.floor(Math.random() * poolFinal.length)];
+      catState.bannerCentroCodigo = prodCentro ? prodCentro.codigo : "";
+    }
+  }
+
+  // 3. Lado derecho: Producto con mayor inventario
   const codMax = (catState.config.codigoMayorStock || "").toUpperCase();
-  let prodDer = conFoto.find((p) => p.codigo === codMax && p.codigo !== prodIzq.codigo)
+  let prodDer = conFoto.find((p) => p.codigo === codMax && p.codigo !== prodIzq.codigo && p.codigo !== prodCentro.codigo)
     || conFoto.find((p) => p.codigo === codMax)
-    || conFoto.find((p) => p.disponible !== false && p.codigo !== prodIzq.codigo)
+    || conFoto.find((p) => p.disponible !== false && p.codigo !== prodIzq.codigo && p.codigo !== prodCentro.codigo)
     || conFoto[conFoto.length - 1]
     || prodIzq;
 
-  // 3. Centro: Uno al azar de los que tienen foto (se mantiene estable durante esta apertura y cambia al recargar)
-  const poolCentro = conFoto.filter((p) => p.codigo !== prodIzq.codigo && p.codigo !== prodDer.codigo);
-  const poolFinal = poolCentro.length > 0 ? poolCentro : conFoto;
-
-  let prodCentro = poolFinal.find((p) => p.codigo === catState.bannerCentroCodigo);
-  if (!prodCentro) {
-    prodCentro = poolFinal[Math.floor(Math.random() * poolFinal.length)];
-    catState.bannerCentroCodigo = prodCentro ? prodCentro.codigo : "";
-  }
-
-  const construirArco = (prod, rol, esCentro = false) => {
+  // Arcos grandes y limpios sin etiquetas encima para maximizar el tamaño de la foto
+  const construirArco = (prod, esCentro = false) => {
     const imgUrl = formatearUrlImagen(prod.imagenUrl);
     const nombreEsc = escaparHtml(prod.nombre);
     const codEsc = escaparHtml(prod.codigo);
-    const alturaCls = esCentro ? "h-28 pb-2 pt-3 border-amber-400/50 bg-gradient-to-b from-amber-500/15 via-slate-800/95 to-slate-950 shadow-lg shadow-amber-500/10" : "h-24 pb-1.5 pt-2.5 border-amber-500/30 bg-gradient-to-b from-slate-800/90 to-slate-950";
-    const badgeCls = esCentro ? "text-amber-300 bg-amber-950/90 border-amber-400/40" : "text-slate-300 bg-slate-900/90 border-slate-700/80";
+    const alturaCls = esCentro
+      ? "h-52 sm:h-60 rounded-t-[54px] border-amber-400/60 bg-slate-950 shadow-xl shadow-amber-500/15 z-10"
+      : "h-44 sm:h-52 rounded-t-[46px] border-amber-500/35 bg-slate-950/95";
 
     return `
       <button type="button" onclick="enfocarProductoBanner('${codEsc}')" title="${nombreEsc}"
-        class="group relative flex flex-col items-center justify-end rounded-t-full border border-b-0 ${alturaCls} px-2 overflow-hidden active:scale-95 transition-all">
-        <span class="text-[7.5px] font-black uppercase tracking-wider px-1.5 py-0.2 rounded-full border ${badgeCls} mb-1 shrink-0">${rol}</span>
-        <div class="w-full flex-1 flex items-center justify-center overflow-hidden">
-          <img src="${escaparHtml(imgUrl)}" alt="${nombreEsc}" loading="eager"
-            class="max-h-full max-w-full object-contain drop-shadow-md group-hover:scale-105 transition-transform">
-        </div>
+        class="group relative flex items-center justify-center border border-b-0 ${alturaCls} overflow-hidden active:scale-95 transition-all">
+        <img src="${escaparHtml(imgUrl)}" alt="${nombreEsc}" loading="eager"
+          class="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-300">
       </button>
     `;
   };
 
   showcase.innerHTML =
-    construirArco(prodIzq, "Nuevo", false) +
-    construirArco(prodCentro, "Destacado", true) +
-    construirArco(prodDer, "Más Stock", false);
+    construirArco(prodIzq, false) +
+    construirArco(prodCentro, true) +
+    construirArco(prodDer, false);
 }
 
 function renderizarCatalogo() {
@@ -742,6 +872,9 @@ function cambiarCantidadCarrito(codigo, delta) {
   if (nueva <= 0) {
     delete catState.carrito[codigo];
   } else {
+    if (actual === 0 && delta > 0) {
+      registrarConsultaCatalogo("PRODUCTO", prod.codigo, prod.nombre);
+    }
     catState.carrito[codigo] = {
       codigo: prod.codigo,
       nombre: prod.nombre,
@@ -757,6 +890,7 @@ function cambiarCantidadCarrito(codigo, delta) {
   renderizarCatalogo();
   renderizarCarritoUI();
   renderizarModalCarritoItems();
+  actualizarBotonDetalleProducto();
 }
 
 function vaciarCarrito() {

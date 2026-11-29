@@ -1,5 +1,12 @@
-const CACHE_NAME = 'catalogo-dc-v6';
+const CACHE_NAME = 'catalogo-dc-v9';
 const IMAGE_CACHE_NAME = 'catalogo-dc-fotos-v1';
+
+const NETWORK_FIRST_PATTERNS = [
+  /\/$/,
+  /index\.html(\?.*)?$/,
+  /app\.js(\?.*)?$/,
+  /styles\.css(\?.*)?$/
+];
 
 const ASSETS_TO_CACHE = [
   './',
@@ -105,7 +112,34 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 2. Estrategia Stale-While-Revalidate para la app (abre al instante sin esperar red y actualiza caché en segundo plano)
+  // 2. Network-First para código principal (index.html, app.js, styles.css) con respaldo offline inmediato
+  const isNetworkFirst = event.request.mode === 'navigate' || NETWORK_FIRST_PATTERNS.some((pat) => pat.test(url));
+  if (isNetworkFirst) {
+    event.respondWith(
+      caches.open(CACHE_NAME).then((cache) =>
+        fetch(event.request)
+          .then((resp) => {
+            if (resp && (resp.ok || resp.type === 'opaque')) {
+              cache.put(event.request, resp.clone());
+              if (url.startsWith(self.location.origin) && url.includes('?')) {
+                cache.put(url.split('?')[0], resp.clone());
+              }
+            }
+            return resp;
+          })
+          .catch(() =>
+            cache.match(event.request).then((cachedExact) =>
+              cachedExact ||
+              cache.match(event.request, { ignoreSearch: true }) ||
+              (event.request.mode === 'navigate' ? (cache.match('./index.html') || cache.match('./')) : null)
+            ).then((hit) => hit || new Response('', { status: 504, statusText: 'Offline' }))
+          )
+      )
+    );
+    return;
+  }
+
+  // 3. Estrategia Stale-While-Revalidate para librerías/CDNs estáticos
   event.respondWith(
     caches.open(CACHE_NAME).then((cache) =>
       cache.match(event.request).then((cachedExact) => {

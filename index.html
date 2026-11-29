@@ -81,39 +81,34 @@
   </div>
 
   <!-- MAIN CONTENT -->
-  <main class="max-w-md mx-auto px-3.5 pt-3.5 space-y-3.5">
+  <main class="max-w-md mx-auto px-3.5 pt-3 space-y-4">
 
-    <!-- BANNER DESTACADO: PUNTOS + 3 PRODUCTOS DE PRESENTACIÓN -->
-    <section id="catalogoHeroBanner" class="hidden relative overflow-hidden rounded-3xl bg-gradient-to-br from-slate-900 via-[#0f172a] to-slate-950 border border-amber-500/35 px-4 pt-4 pb-0 shadow-2xl">
-      <div class="relative z-10">
-        <div class="flex items-center gap-2">
-          <span class="w-4 h-[2px] bg-amber-400 rounded-full"></span>
-          <span class="text-[9.5px] font-extrabold uppercase tracking-widest text-amber-400">Club DC El Destape</span>
-        </div>
-
-        <h2 class="text-lg font-black text-white leading-snug tracking-tight mt-1.5">
+    <!-- BANNER DESTACADO: PUNTOS + 3 PRODUCTOS GRANDES DE PRESENTACIÓN -->
+    <section id="catalogoHeroBanner" class="hidden relative overflow-hidden rounded-3xl bg-gradient-to-br from-slate-900 via-[#0f172a] to-slate-950 border border-amber-500/35 px-3 pt-5 pb-0 shadow-2xl min-h-[calc(100dvh-210px)] flex flex-col justify-between">
+      <div class="relative z-10 px-1.5">
+        <h2 class="text-[22px] sm:text-2xl font-black text-white leading-tight tracking-tight">
           Recuerda que por más compras <span class="text-amber-400 italic">acumulas puntos.</span>
         </h2>
-        <p class="text-[11px] text-slate-300 leading-relaxed mt-1">
+        <p class="text-xs text-slate-300 leading-relaxed mt-1.5">
           Cada botella suma beneficios para tus próximos pedidos y entregas directas.
         </p>
 
-        <div class="mt-2.5 flex items-center gap-2">
-          <button type="button" onclick="irACatalogoDisponibles()" class="px-3.5 py-1.5 bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-[11px] rounded-full inline-flex items-center gap-1.5 shadow-md shadow-amber-500/20 active:scale-95 transition-all">
+        <div class="mt-3.5 flex items-center gap-2">
+          <button type="button" onclick="irACatalogoDisponibles()" class="px-4 py-2 bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs rounded-full inline-flex items-center gap-1.5 shadow-lg shadow-amber-500/25 active:scale-95 transition-all">
             <span>Explorar catálogo</span>
-            <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
+            <i data-lucide="arrow-right" class="w-4 h-4"></i>
           </button>
         </div>
       </div>
 
-      <!-- 3 Arcos de Presentación (Izquierda: Recién ingresado | Centro: Aleatorio | Derecha: Mayor inventario) -->
-      <div id="heroBannerShowcase" class="grid grid-cols-3 items-end gap-2 mt-3.5 pt-1">
+      <!-- 3 Arcos Grandes de Presentación (Izquierda: Recién creado | Centro: Más vendido | Derecha: Más stock) -->
+      <div id="heroBannerShowcase" class="grid grid-cols-3 items-end gap-2 mt-5 pt-2">
         <!-- Renderizado por JS -->
       </div>
     </section>
 
     <!-- Encabezado General -->
-    <div class="flex items-end justify-between gap-2">
+    <div id="catalogoHeaderCatalogo" class="scroll-mt-32 flex items-end justify-between gap-2">
       <div>
         <div class="flex items-center gap-2">
           <span class="w-5 h-[2px] bg-amber-400 rounded-full"></span>
@@ -282,6 +277,25 @@
     </div>
   </div>
 
+  <!-- MODAL DETALLE DE PRODUCTO -->
+  <div id="modalProductoDetalle" onclick="if(event.target===this)cerrarDetalleProducto()" class="fixed inset-0 z-50 bg-black/85 backdrop-blur-md hidden items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-700/80 rounded-3xl max-w-sm w-full p-5 space-y-4 shadow-2xl animate-pop-in relative">
+      <button onclick="cerrarDetalleProducto()" class="absolute top-3.5 right-3.5 w-8 h-8 rounded-full bg-slate-800/90 text-slate-300 hover:text-white flex items-center justify-center z-10">
+        <i data-lucide="x" class="w-4 h-4"></i>
+      </button>
+      <div id="detProdImagenCont" class="aspect-square w-full max-h-64 rounded-2xl bg-slate-950 border border-slate-800 flex items-center justify-center p-3 overflow-hidden"></div>
+      <div class="space-y-1.5">
+        <div id="detProdBadge"></div>
+        <h3 id="detProdNombre" class="text-base font-black text-white leading-snug"></h3>
+        <div class="flex items-baseline gap-2.5 pt-1">
+          <span id="detProdPrecioCRC" class="text-xl font-black text-emerald-400 font-mono"></span>
+          <span id="detProdPrecioUSD" class="text-xs font-mono text-slate-400"></span>
+        </div>
+      </div>
+      <div id="detProdAccionCont"></div>
+    </div>
+  </div>
+
   <!-- MODAL CONFIGURACIÓN DE ENLACE (SOLO SI SE ABRE SIN ?api=) -->
   <div id="modalConfigCatalogo" class="fixed inset-0 z-50 bg-black/85 backdrop-blur-md hidden items-center justify-center p-4">
     <div class="bg-slate-900 border border-slate-700 rounded-3xl max-w-sm w-full p-5 space-y-4 shadow-2xl animate-pop-in">
@@ -313,6 +327,6 @@
     </div>
   </div>
 
-  <script src="app.js?v=20261128_3"></script>
+  <script src="app.js?v=20261128_6"></script>
 </body>
 </html>
