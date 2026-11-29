@@ -22,7 +22,8 @@ const STORAGE_KEYS = {
   ULTIMA_SYNC: "dc_catalogo_ultima_sync_ts",
   VISITOR_ID: "dc_cat_vid_v1",
   ULTIMA_VISITA_TS: "dc_cat_ultima_visita_ts",
-  CONSULTAS_5M: "dc_cat_consultas_5m_v1"
+  CONSULTAS_5M: "dc_cat_consultas_5m_v1",
+  TUTORIAL_VISTO: "dc_cat_tutorial_visto_v1"
 };
 
 const fmtCRC = (n) =>
@@ -89,6 +90,13 @@ document.addEventListener("DOMContentLoaded", () => {
       cargarCatalogoEnVivo(false);
     } else if (!tieneCacheLocal) {
       mostrarErrorSinRedSinCache();
+    }
+
+    // Mostrar bienvenida interactiva SOLO la primera vez (cuando no hay caché local ni registro previo)
+    let yaVioTutorial = false;
+    try { yaVioTutorial = localStorage.getItem(STORAGE_KEYS.TUTORIAL_VISTO) === "1"; } catch (e) {}
+    if (!tieneCacheLocal && !yaVioTutorial) {
+      setTimeout(() => abrirModalTutorial(false), 550);
     }
   } else {
     mostrarEstadoSinUrl();
@@ -1165,6 +1173,46 @@ function guardarConfigCatalogo() {
   try { localStorage.setItem(STORAGE_KEYS.API_URL, url); } catch (e) {}
   cerrarModalConfigCatalogo();
   cargarCatalogoEnVivo(true);
+}
+
+// ==========================================================================
+// TUTORIAL DE BIENVENIDA E INSTRUCCIONES (SOLO PRIMERA VISITA SIN CACHÉ)
+// ==========================================================================
+function abrirModalTutorial(directoAPasos = false) {
+  const modal = document.getElementById("modalTutorialCatalogo");
+  const preguntaView = document.getElementById("tutorialPreguntaView");
+  const pasosView = document.getElementById("tutorialPasosView");
+  if (!modal || !preguntaView || !pasosView) return;
+
+  if (directoAPasos) {
+    preguntaView.classList.add("hidden");
+    pasosView.classList.remove("hidden");
+  } else {
+    pasosView.classList.add("hidden");
+    preguntaView.classList.remove("hidden");
+  }
+
+  modal.classList.remove("hidden");
+  modal.classList.add("flex");
+  inicializarIconos();
+}
+
+function mostrarInstruccionesTutorial() {
+  const preguntaView = document.getElementById("tutorialPreguntaView");
+  const pasosView = document.getElementById("tutorialPasosView");
+  if (preguntaView) preguntaView.classList.add("hidden");
+  if (pasosView) pasosView.classList.remove("hidden");
+  try { localStorage.setItem(STORAGE_KEYS.TUTORIAL_VISTO, "1"); } catch (e) {}
+  inicializarIconos();
+}
+
+function cerrarModalTutorial() {
+  const modal = document.getElementById("modalTutorialCatalogo");
+  if (modal) {
+    modal.classList.add("hidden");
+    modal.classList.remove("flex");
+  }
+  try { localStorage.setItem(STORAGE_KEYS.TUTORIAL_VISTO, "1"); } catch (e) {}
 }
 
 let toastTimer = null;
