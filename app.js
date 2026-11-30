@@ -49,7 +49,9 @@ let catState = {
     whatsappNegocio: "+506 8992-7936",
     codigoReciente: "",
     codigoMasVendido: "",
-    codigoMayorStock: ""
+    codigoMayorStock: "",
+    codigoMasConsultado: "",
+    topConsultados: []
   },
   bannerCentroCodigo: "", // Se elige al azar al cargar para cambiar en cada apertura sin parpadear al tocar + / -
   cargando: false,
@@ -209,7 +211,7 @@ function registrarConsultaCatalogo(tipo, codigoOTermino, nombreMostrado = "") {
       `vid=${encodeURIComponent(catState.visitorId || obtenerOCrearVisitorIdCatalogo())}`,
       `t=${Date.now()}`
     ].join("&");
-    fetch(`${catState.apiUrl}${sep}${qs}`, { keepalive: true }).catch(() => {});
+    fetch(`${catState.apiUrl}${sep}${qs}`, { cache: "no-store" }).catch(() => {});
   } catch (e) {}
 }
 
@@ -240,6 +242,12 @@ function cargarCatalogoDesdeCacheLocal() {
         if (parsedCfg.codigoReciente) catState.config.codigoReciente = String(parsedCfg.codigoReciente).trim().toUpperCase();
         if (parsedCfg.codigoMasVendido) catState.config.codigoMasVendido = String(parsedCfg.codigoMasVendido).trim().toUpperCase();
         if (parsedCfg.codigoMayorStock) catState.config.codigoMayorStock = String(parsedCfg.codigoMayorStock).trim().toUpperCase();
+        if (parsedCfg.codigoMasConsultado) catState.config.codigoMasConsultado = String(parsedCfg.codigoMasConsultado).trim().toUpperCase();
+        if (Array.isArray(parsedCfg.topConsultados)) {
+          catState.config.topConsultados = parsedCfg.topConsultados
+            .map((c) => String(c || "").trim().toUpperCase())
+            .filter(Boolean);
+        }
       }
     }
     if (rawProds) {
@@ -434,6 +442,14 @@ async function cargarCatalogoEnVivo(mostrarFeedback = false) {
       }
       if (json.data.config.codigoMayorStock !== undefined) {
         nuevaConfig.codigoMayorStock = String(json.data.config.codigoMayorStock || "").trim().toUpperCase();
+      }
+      if (json.data.config.codigoMasConsultado !== undefined) {
+        nuevaConfig.codigoMasConsultado = String(json.data.config.codigoMasConsultado || "").trim().toUpperCase();
+      }
+      if (Array.isArray(json.data.config.topConsultados)) {
+        nuevaConfig.topConsultados = json.data.config.topConsultados
+          .map((c) => String(c || "").trim().toUpperCase())
+          .filter(Boolean);
       }
     }
 
@@ -778,18 +794,34 @@ function renderizarBannerDestacados() {
 
   banner.classList.remove("hidden");
 
-  // 1. Lado izquierdo: Producto recién creado/agregado al catálogo
-  const codRec = (catState.config.codigoReciente || "").toUpperCase();
-  let prodIzq = conFoto.find((p) => p.codigo === codRec) || conFoto.find((p) => p.disponible !== false) || conFoto[0];
+  // 1. Centro: SIEMPRE prioriza el producto más consultado real; si aún hay 0 consultas, rota al azar entre los demás (nunca congelado en uno solo)
+  const listaTopConsultados = [];
+  if (Array.isArray(catState.config.topConsultados)) {
+    catState.config.topConsultados.forEach((c) => {
+      const cod = String(c || "").trim().toUpperCase();
+      if (cod && !listaTopConsultados.includes(cod)) listaTopConsultados.push(cod);
+    });
+  }
+  const codMasCon = (catState.config.codigoMasConsultado || "").toUpperCase();
+  if (codMasCon && !listaTopConsultados.includes(codMasCon)) {
+    listaTopConsultados.unshift(codMasCon);
+  }
 
-  // 2. Centro: Producto más vendido (revisado desde el historial de ventas; respaldo aleatorio si no hay dato aún)
-  const codMasVend = (catState.config.codigoMasVendido || "").toUpperCase();
-  let prodCentro = conFoto.find((p) => p.codigo === codMasVend && p.codigo !== prodIzq.codigo)
-    || conFoto.find((p) => p.codigo === codMasVend);
+  let prodCentro = null;
+  for (const codCon of listaTopConsultados) {
+    const matchCon = conFoto.find((p) => p.codigo === codCon);
+    if (matchCon) {
+      prodCentro = matchCon;
+      break;
+    }
+  }
+
+  const codRec = (catState.config.codigoReciente || "").toUpperCase();
+  const codMax = (catState.config.codigoMayorStock || "").toUpperCase();
 
   if (!prodCentro) {
-    const poolCentro = conFoto.filter((p) => p.codigo !== prodIzq.codigo);
-    const poolFinal = poolCentro.length > 0 ? poolCentro : conFoto;
+    const poolSinExtremos = conFoto.filter((p) => p.codigo !== codRec && p.codigo !== codMax);
+    const poolFinal = poolSinExtremos.length > 0 ? poolSinExtremos : conFoto;
     prodCentro = poolFinal.find((p) => p.codigo === catState.bannerCentroCodigo);
     if (!prodCentro) {
       prodCentro = poolFinal[Math.floor(Math.random() * poolFinal.length)];
@@ -797,11 +829,16 @@ function renderizarBannerDestacados() {
     }
   }
 
-  // 3. Lado derecho: Producto con mayor inventario
-  const codMax = (catState.config.codigoMayorStock || "").toUpperCase();
+  // 2. Lado izquierdo: Producto recién ingresado (evitando repetir el del centro si hay más con foto)
+  let prodIzq = conFoto.find((p) => p.codigo === codRec && p.codigo !== prodCentro.codigo)
+    || conFoto.find((p) => p.disponible !== false && p.codigo !== prodCentro.codigo && p.codigo !== codMax)
+    || conFoto.find((p) => p.codigo !== prodCentro.codigo)
+    || conFoto[0];
+
+  // 3. Lado derecho: Producto con mayor inventario (evitando repetir centro ni izquierda si hay más con foto)
   let prodDer = conFoto.find((p) => p.codigo === codMax && p.codigo !== prodIzq.codigo && p.codigo !== prodCentro.codigo)
-    || conFoto.find((p) => p.codigo === codMax)
     || conFoto.find((p) => p.disponible !== false && p.codigo !== prodIzq.codigo && p.codigo !== prodCentro.codigo)
+    || conFoto.find((p) => p.codigo !== prodCentro.codigo && p.codigo !== prodIzq.codigo)
     || conFoto[conFoto.length - 1]
     || prodIzq;
 
