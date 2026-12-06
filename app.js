@@ -459,6 +459,9 @@ async function cargarCatalogoEnVivo(mostrarFeedback = false) {
     // Guardar siempre el caché actualizado
     guardarCatalogoEnCacheLocal(nuevosProductos, nuevaConfig);
 
+    // Nueva consulta en vivo al catálogo: rotar el producto central al azar en el banner
+    catState.bannerCentroCodigo = "";
+
     // Solo re-renderizar si es primera carga o si realmente cambió algo, preservando el scroll para evitar saltos de pantalla
     if (!yaRenderizado || cambioProductos || cambioConfig) {
       const scrollActual = window.scrollY;
@@ -472,6 +475,8 @@ async function cargarCatalogoEnVivo(mostrarFeedback = false) {
       if (yaRenderizado && scrollActual > 0) {
         requestAnimationFrame(() => window.scrollTo(0, scrollActual));
       }
+    } else {
+      renderizarBannerDestacados();
     }
 
     actualizarSubtituloCache();
@@ -794,39 +799,24 @@ function renderizarBannerDestacados() {
 
   banner.classList.remove("hidden");
 
-  // 1. Centro: SIEMPRE prioriza el producto más consultado real; si aún hay 0 consultas, rota al azar entre los demás (nunca congelado en uno solo)
-  const listaTopConsultados = [];
-  if (Array.isArray(catState.config.topConsultados)) {
-    catState.config.topConsultados.forEach((c) => {
-      const cod = String(c || "").trim().toUpperCase();
-      if (cod && !listaTopConsultados.includes(cod)) listaTopConsultados.push(cod);
-    });
-  }
-  const codMasCon = (catState.config.codigoMasConsultado || "").toUpperCase();
-  if (codMasCon && !listaTopConsultados.includes(codMasCon)) {
-    listaTopConsultados.unshift(codMasCon);
-  }
-
-  let prodCentro = null;
-  for (const codCon of listaTopConsultados) {
-    const matchCon = conFoto.find((p) => p.codigo === codCon);
-    if (matchCon) {
-      prodCentro = matchCon;
-      break;
-    }
-  }
-
+  // 1. Centro: Producto elegido al azar por consulta (sin fijar por más consultado)
   const codRec = (catState.config.codigoReciente || "").toUpperCase();
   const codMax = (catState.config.codigoMayorStock || "").toUpperCase();
+  const poolSinExtremos = conFoto.filter((p) => p.codigo !== codRec && p.codigo !== codMax);
+  const poolBase = poolSinExtremos.length > 0 ? poolSinExtremos : conFoto;
+  const poolDisponibles = poolBase.filter((p) => p.disponible !== false);
+  const poolFinal = poolDisponibles.length > 0 ? poolDisponibles : poolBase;
 
+  let prodCentro = catState.bannerCentroCodigo
+    ? poolFinal.find((p) => p.codigo === catState.bannerCentroCodigo)
+    : null;
   if (!prodCentro) {
-    const poolSinExtremos = conFoto.filter((p) => p.codigo !== codRec && p.codigo !== codMax);
-    const poolFinal = poolSinExtremos.length > 0 ? poolSinExtremos : conFoto;
-    prodCentro = poolFinal.find((p) => p.codigo === catState.bannerCentroCodigo);
-    if (!prodCentro) {
-      prodCentro = poolFinal[Math.floor(Math.random() * poolFinal.length)];
-      catState.bannerCentroCodigo = prodCentro ? prodCentro.codigo : "";
-    }
+    const sinRepetir = (poolFinal.length > 1 && catState.bannerCentroAnterior)
+      ? poolFinal.filter((p) => p.codigo !== catState.bannerCentroAnterior)
+      : poolFinal;
+    prodCentro = sinRepetir[Math.floor(Math.random() * sinRepetir.length)];
+    catState.bannerCentroCodigo = prodCentro ? prodCentro.codigo : "";
+    catState.bannerCentroAnterior = catState.bannerCentroCodigo;
   }
 
   // 2. Lado izquierdo: Producto recién ingresado (evitando repetir el del centro si hay más con foto)
