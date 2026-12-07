@@ -27,7 +27,8 @@ const STORAGE_KEYS = {
   REBAJA_HISTORIAL: "dc_cat_rebaja_hist_v1"
 };
 
-const MAX_VISTAS_REBAJA_POR_USUARIO = 4;
+const MAX_VISTAS_REBAJA_POR_DIA = 2;
+const MAX_VISTAS_REBAJA_POR_USUARIO = 8;
 const MAX_DIAS_CAMPANA_REBAJA_DEFAULT = 4;
 let tutorialPendienteEnEstaApertura = false;
 let rebajaActivaModalActual = null;
@@ -1379,7 +1380,11 @@ function debeMostrarModalRebaja(rebaja) {
   if (hist) {
     if (hist.convertido) return false;
     if ((Number(hist.vistas) || 0) >= MAX_VISTAS_REBAJA_POR_USUARIO) return false;
-    if (hist.ultimoDia === obtenerFechaLocalYYYYMMDD()) return false;
+    const hoy = obtenerFechaLocalYYYYMMDD();
+    if (hist.ultimoDia === hoy) {
+      const vistasHoy = hist.vistasHoy !== undefined ? (Number(hist.vistasHoy) || 0) : 1;
+      if (vistasHoy >= MAX_VISTAS_REBAJA_POR_DIA) return false;
+    }
   }
   return true;
 }
@@ -1387,10 +1392,15 @@ function debeMostrarModalRebaja(rebaja) {
 function registrarVistaRebaja(rebajaId) {
   if (!rebajaId) return;
   const mapa = leerMapaHistorialRebajas();
-  const prev = mapa[rebajaId] || { vistas: 0, ultimoDia: "", convertido: false };
+  const hoy = obtenerFechaLocalYYYYMMDD();
+  const prev = mapa[rebajaId] || { vistas: 0, vistasHoy: 0, ultimoDia: "", convertido: false };
+  const prevHoy = prev.ultimoDia === hoy
+    ? (prev.vistasHoy !== undefined ? (Number(prev.vistasHoy) || 0) : 1)
+    : 0;
   mapa[rebajaId] = {
     vistas: (Number(prev.vistas) || 0) + 1,
-    ultimoDia: obtenerFechaLocalYYYYMMDD(),
+    vistasHoy: prevHoy + 1,
+    ultimoDia: hoy,
     convertido: !!prev.convertido
   };
   guardarMapaHistorialRebajas(mapa);
@@ -1399,10 +1409,15 @@ function registrarVistaRebaja(rebajaId) {
 function marcarRebajaConvertida(rebajaId) {
   if (!rebajaId) return;
   const mapa = leerMapaHistorialRebajas();
-  const prev = mapa[rebajaId] || { vistas: 1, ultimoDia: obtenerFechaLocalYYYYMMDD(), convertido: false };
+  const hoy = obtenerFechaLocalYYYYMMDD();
+  const prev = mapa[rebajaId] || { vistas: 1, vistasHoy: 1, ultimoDia: hoy, convertido: false };
+  const prevHoy = prev.ultimoDia === hoy
+    ? Math.max(1, prev.vistasHoy !== undefined ? (Number(prev.vistasHoy) || 0) : 1)
+    : 1;
   mapa[rebajaId] = {
     vistas: Math.max(1, Number(prev.vistas) || 1),
-    ultimoDia: obtenerFechaLocalYYYYMMDD(),
+    vistasHoy: prevHoy,
+    ultimoDia: hoy,
     convertido: true
   };
   guardarMapaHistorialRebajas(mapa);

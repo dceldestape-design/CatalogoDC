@@ -1,4 +1,4 @@
-const CACHE_NAME = 'catalogo-dc-v18';
+const CACHE_NAME = 'catalogo-dc-v19';
 const IMAGE_CACHE_NAME = 'catalogo-dc-fotos-v1';
 
 const NETWORK_FIRST_PATTERNS = [
