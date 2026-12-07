@@ -28,7 +28,7 @@
     }
   </script>
 
-  <link rel="stylesheet" href="styles.css?v=20261127_1">
+  <link rel="stylesheet" href="styles.css?v=20261206_1">
 </head>
 <body class="min-h-screen font-['Plus_Jakarta_Sans'] bg-slate-950 text-slate-100 antialiased select-none overflow-x-hidden">
 
@@ -403,6 +403,63 @@
     </div>
   </div>
 
+  <!-- MODAL ALERTA DE REBAJA / OFERTA DEL CATÁLOGO -->
+  <div id="modalRebajaCatalogo" onclick="if(event.target===this)cerrarModalRebaja()" class="fixed inset-0 z-50 bg-black/85 backdrop-blur-md hidden items-center justify-center p-4">
+    <div class="bg-gradient-to-b from-slate-900 via-[#0f172a] to-slate-950 border border-amber-500/45 rounded-3xl max-w-sm w-full shadow-2xl shadow-amber-500/10 animate-pop-in relative overflow-hidden max-h-[92dvh] overflow-y-auto">
+      <!-- Encabezado visual con foco dorado y emblema -->
+      <div class="rebaja-stage relative pt-12 pb-5 px-5 border-b border-amber-500/20">
+        <div class="absolute top-3.5 left-3.5 right-12 flex items-center gap-2 z-20 flex-wrap">
+          <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-gradient-to-r from-rose-600 via-red-600 to-rose-500 text-white text-[11px] font-black uppercase tracking-wider shadow-lg shadow-rose-600/35 border border-rose-400/40">
+            <i data-lucide="tag" class="w-3.5 h-3.5"></i>
+            REBAJA ESPECIAL
+          </span>
+          <span id="rebajaDescuentoBadge" class="hidden px-2.5 py-1 rounded-full bg-emerald-400 text-slate-950 text-xs font-black font-mono shadow-lg shadow-emerald-500/30"></span>
+        </div>
+
+        <button type="button" onclick="cerrarModalRebaja()" aria-label="Cerrar aviso de rebaja" class="absolute top-3.5 right-3.5 w-8 h-8 rounded-full bg-slate-900/85 border border-slate-700/80 text-slate-200 hover:text-white flex items-center justify-center z-20 active:scale-90 transition-all">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+
+        <div class="relative mx-auto w-44 h-48">
+          <div class="absolute -inset-2 rounded-3xl bg-amber-400/15 blur-xl pointer-events-none"></div>
+          <div id="rebajaProdImagenCont" class="relative w-full h-full bg-white/95 rounded-2xl p-2.5 flex items-center justify-center overflow-hidden ring-2 ring-amber-400/45 shadow-2xl shadow-black/80"></div>
+        </div>
+      </div>
+
+      <!-- Detalle, comparativa de precios y botones -->
+      <div class="p-5 pt-4 space-y-4">
+        <h3 id="rebajaProdNombre" class="text-lg font-black text-white leading-tight text-center"></h3>
+
+        <div class="bg-slate-950/85 border border-slate-800/90 rounded-2xl px-3.5 py-3.5 flex items-center justify-between gap-2">
+          <div class="flex-1 text-center">
+            <span class="block text-[10px] uppercase tracking-widest font-extrabold text-slate-400 mb-1">Antes</span>
+            <span id="rebajaPrecioAnterior" class="rebaja-antes-tachado text-lg font-black font-mono text-slate-300"></span>
+          </div>
+
+          <div class="w-px self-stretch bg-gradient-to-b from-transparent via-amber-500/40 to-transparent"></div>
+
+          <div class="flex-[1.4] text-center">
+            <span class="block text-[10px] uppercase tracking-widest font-black text-amber-400 mb-0.5">Precio de oferta</span>
+            <span id="rebajaPrecioNuevo" class="block text-[28px] font-black font-mono text-amber-300 leading-none drop-shadow-[0_2px_10px_rgba(251,191,36,0.25)]"></span>
+            <span id="rebajaPrecioUSD" class="block text-[10px] font-mono text-slate-400 mt-1"></span>
+            <span id="rebajaAhorroBadge" class="hidden inline-block mt-1.5 px-3 py-0.5 rounded-full bg-amber-400 text-slate-950 text-[10px] font-black uppercase tracking-wide shadow-md shadow-amber-500/20"></span>
+          </div>
+        </div>
+
+        <div class="space-y-2.5 pt-0.5">
+          <button id="btnAprovecharRebaja" type="button" onclick="aprovecharRebajaCatalogo()" class="w-full py-3 px-5 bg-gradient-to-r from-emerald-500 to-emerald-400 hover:from-emerald-400 hover:to-emerald-300 text-slate-950 font-black text-xs uppercase tracking-wide rounded-full shadow-lg shadow-emerald-500/25 flex items-center justify-center gap-2 active:scale-95 transition-all">
+            <i data-lucide="shopping-bag" class="w-4 h-4"></i>
+            <span id="btnAprovecharRebajaLabel">Agregar oferta al carrito</span>
+          </button>
+          <button type="button" onclick="cerrarModalRebaja()" class="w-full py-3 px-5 bg-gradient-to-r from-amber-400 to-amber-300 hover:from-amber-300 hover:to-amber-200 text-slate-950 font-black text-xs uppercase tracking-wide rounded-full shadow-lg shadow-amber-500/25 flex items-center justify-center gap-2 active:scale-95 transition-all">
+            <span>Siguiente</span>
+            <i data-lucide="arrow-right" class="w-4 h-4"></i>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- MODAL CONFIGURACIÓN DE ENLACE (SOLO SI SE ABRE SIN ?api=) -->
   <div id="modalConfigCatalogo" class="fixed inset-0 z-50 bg-black/85 backdrop-blur-md hidden items-center justify-center p-4">
     <div class="bg-slate-900 border border-slate-700 rounded-3xl max-w-sm w-full p-5 space-y-4 shadow-2xl animate-pop-in">
@@ -434,6 +491,6 @@
     </div>
   </div>
 
-  <script src="app.js?v=20261129_3"></script>
+  <script src="app.js?v=20261206_2"></script>
 </body>
 </html>

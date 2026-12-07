@@ -23,8 +23,14 @@ const STORAGE_KEYS = {
   VISITOR_ID: "dc_cat_vid_v1",
   ULTIMA_VISITA_TS: "dc_cat_ultima_visita_ts",
   CONSULTAS_5M: "dc_cat_consultas_5m_v1",
-  TUTORIAL_VISTO: "dc_cat_tutorial_visto_v1"
+  TUTORIAL_VISTO: "dc_cat_tutorial_visto_v1",
+  REBAJA_HISTORIAL: "dc_cat_rebaja_hist_v1"
 };
+
+const MAX_VISTAS_REBAJA_POR_USUARIO = 4;
+const MAX_DIAS_CAMPANA_REBAJA_DEFAULT = 4;
+let tutorialPendienteEnEstaApertura = false;
+let rebajaActivaModalActual = null;
 
 const fmtCRC = (n) =>
   new Intl.NumberFormat("es-CR", {
@@ -51,7 +57,8 @@ let catState = {
     codigoMasVendido: "",
     codigoMayorStock: "",
     codigoMasConsultado: "",
-    topConsultados: []
+    topConsultados: [],
+    rebajaActiva: null
   },
   bannerCentroCodigo: "", // Se elige al azar al cargar para cambiar en cada apertura sin parpadear al tocar + / -
   cargando: false,
@@ -88,16 +95,20 @@ document.addEventListener("DOMContentLoaded", () => {
 
   // Sincronizar en segundo plano (sin bloquear ni saltar la pantalla) si hay URL e internet
   if (catState.apiUrl) {
+    let yaVioTutorial = false;
+    try { yaVioTutorial = localStorage.getItem(STORAGE_KEYS.TUTORIAL_VISTO) === "1"; } catch (e) {}
+    tutorialPendienteEnEstaApertura = !tieneCacheLocal && !yaVioTutorial;
+
     if (navigator.onLine) {
       cargarCatalogoEnVivo(false);
     } else if (!tieneCacheLocal) {
       mostrarErrorSinRedSinCache();
+    } else {
+      setTimeout(() => intentarMostrarPopupRebajaInicial(), 550);
     }
 
     // Mostrar bienvenida interactiva SOLO la primera vez (cuando no hay caché local ni registro previo)
-    let yaVioTutorial = false;
-    try { yaVioTutorial = localStorage.getItem(STORAGE_KEYS.TUTORIAL_VISTO) === "1"; } catch (e) {}
-    if (!tieneCacheLocal && !yaVioTutorial) {
+    if (tutorialPendienteEnEstaApertura) {
       setTimeout(() => abrirModalTutorial(false), 550);
     }
   } else {
@@ -248,14 +259,21 @@ function cargarCatalogoDesdeCacheLocal() {
             .map((c) => String(c || "").trim().toUpperCase())
             .filter(Boolean);
         }
+        if (parsedCfg.rebajaActiva !== undefined) {
+          catState.config.rebajaActiva = parsedCfg.rebajaActiva;
+        }
       }
     }
     if (rawProds) {
       const lista = JSON.parse(rawProds);
       if (Array.isArray(lista) && lista.length > 0) {
         catState.productos = lista;
+        catState.config.rebajaActiva = normalizarRebajaCatalogo(catState.config.rebajaActiva, lista);
         return true;
       }
+    }
+    if (catState.config.rebajaActiva) {
+      catState.config.rebajaActiva = normalizarRebajaCatalogo(catState.config.rebajaActiva, []);
     }
   } catch (e) {
     console.warn("[CATALOGO CACHE] Error leyendo caché local:", e);
@@ -451,6 +469,7 @@ async function cargarCatalogoEnVivo(mostrarFeedback = false) {
           .map((c) => String(c || "").trim().toUpperCase())
           .filter(Boolean);
       }
+      nuevaConfig.rebajaActiva = normalizarRebajaCatalogo(json.data.config.rebajaActiva, nuevosProductos);
     }
 
     const cambioProductos = JSON.stringify(nuevosProductos) !== JSON.stringify(catState.productos);
@@ -481,6 +500,9 @@ async function cargarCatalogoEnVivo(mostrarFeedback = false) {
 
     actualizarSubtituloCache();
 
+    // Evaluar pop-up inicial de rebaja respetando tutorial y límite diario UX
+    setTimeout(() => intentarMostrarPopupRebajaInicial(), 450);
+
     // Precargar todas las fotos nuevas o faltantes en segundo plano para uso 100% offline
     setTimeout(() => precargarFotosEnSegundoPlano(catState.productos), 500);
 
@@ -504,6 +526,7 @@ async function cargarCatalogoEnVivo(mostrarFeedback = false) {
     } else {
       // Si ya tenía caché renderizado, no molestar ni borrar la pantalla
       actualizarSubtituloCache();
+      setTimeout(() => intentarMostrarPopupRebajaInicial(), 450);
       if (mostrarFeedback) {
         mostrarToast("Sin respuesta de red: manteniendo caché local 💾", "info");
       }
@@ -1239,7 +1262,240 @@ function cerrarModalTutorial() {
     modal.classList.add("hidden");
     modal.classList.remove("flex");
   }
+  tutorialPendienteEnEstaApertura = false;
   try { localStorage.setItem(STORAGE_KEYS.TUTORIAL_VISTO, "1"); } catch (e) {}
+  setTimeout(() => intentarMostrarPopupRebajaInicial(), 250);
+}
+
+// ==========================================================================
+// ALERTA EMERGENTE DE REBAJA (UX: 1 VEZ/DÍA DURANTE 4 DÍAS, POST-TUTORIAL)
+// ==========================================================================
+function obtenerFechaLocalYYYYMMDD(ts = Date.now()) {
+  const d = new Date(ts);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+function normalizarRebajaCatalogo(rawVal, listaProductos = catState.productos) {
+  if (!rawVal) return null;
+  let obj = rawVal;
+  if (typeof rawVal === "string") {
+    const txt = rawVal.trim();
+    if (!txt) return null;
+    try {
+      obj = JSON.parse(txt);
+    } catch (e) {
+      return null;
+    }
+  }
+  if (!obj || typeof obj !== "object") return null;
+
+  const codigo = String(obj.codigo || "").trim().toUpperCase();
+  const precioAnteriorCRC = Number(obj.precioAnteriorCRC) || 0;
+  let precioNuevoCRC = Number(obj.precioNuevoCRC) || 0;
+  const diasDuracion = Math.max(1, Math.min(30, Number(obj.diasDuracion) || MAX_DIAS_CAMPANA_REBAJA_DEFAULT));
+  const fechaInicioMs = Number(obj.fechaInicioMs) || 0;
+
+  if (!codigo || precioAnteriorCRC <= 0 || precioNuevoCRC <= 0 || precioNuevoCRC >= precioAnteriorCRC) {
+    return null;
+  }
+  if (fechaInicioMs > 0 && (Date.now() - fechaInicioMs) >= diasDuracion * 86400000) {
+    return null;
+  }
+
+  let nombre = String(obj.nombre || codigo).trim();
+  let imagenUrl = String(obj.imagenUrl || "").trim();
+  let precioNuevoUSD = Number(obj.precioNuevoUSD) || 0;
+  let disponible = true;
+
+  const prodVivo = Array.isArray(listaProductos)
+    ? listaProductos.find((p) => p && String(p.codigo || "").trim().toUpperCase() === codigo)
+    : null;
+  if (prodVivo) {
+    if (Number(prodVivo.precioVentaCRC) >= precioAnteriorCRC) {
+      return null;
+    }
+    if (prodVivo.nombre) nombre = String(prodVivo.nombre).trim();
+    if (prodVivo.imagenUrl) imagenUrl = String(prodVivo.imagenUrl).trim();
+    if (Number(prodVivo.precioVentaCRC) > 0) precioNuevoCRC = Number(prodVivo.precioVentaCRC);
+    if (Number(prodVivo.precioVentaUSD) > 0) precioNuevoUSD = Number(prodVivo.precioVentaUSD);
+    disponible = prodVivo.disponible !== false;
+  }
+
+  return {
+    id: String(obj.id || `${codigo}_${fechaInicioMs || precioNuevoCRC}`).trim(),
+    codigo,
+    nombre: nombre || codigo,
+    imagenUrl,
+    precioAnteriorCRC,
+    precioNuevoCRC,
+    precioAnteriorUSD: Number(obj.precioAnteriorUSD) || 0,
+    precioNuevoUSD,
+    fechaInicioMs: fechaInicioMs || Date.now(),
+    diasDuracion,
+    disponible
+  };
+}
+
+function leerMapaHistorialRebajas() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.REBAJA_HISTORIAL);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch (e) {
+    return {};
+  }
+}
+
+function guardarMapaHistorialRebajas(mapa) {
+  try {
+    localStorage.setItem(STORAGE_KEYS.REBAJA_HISTORIAL, JSON.stringify(mapa || {}));
+  } catch (e) {}
+}
+
+function hayOtroModalAbiertoParaRebaja() {
+  const ids = [
+    "modalTutorialCatalogo",
+    "modalCarrito",
+    "modalProductoDetalle",
+    "modalConfigCatalogo",
+    "modalRebajaCatalogo"
+  ];
+  return ids.some((id) => {
+    const el = document.getElementById(id);
+    return el && !el.classList.contains("hidden");
+  });
+}
+
+function debeMostrarModalRebaja(rebaja) {
+  if (!rebaja || !rebaja.id) return false;
+  if (tutorialPendienteEnEstaApertura) return false;
+  if (hayOtroModalAbiertoParaRebaja()) return false;
+
+  const mapa = leerMapaHistorialRebajas();
+  const hist = mapa[rebaja.id];
+  if (hist) {
+    if (hist.convertido) return false;
+    if ((Number(hist.vistas) || 0) >= MAX_VISTAS_REBAJA_POR_USUARIO) return false;
+    if (hist.ultimoDia === obtenerFechaLocalYYYYMMDD()) return false;
+  }
+  return true;
+}
+
+function registrarVistaRebaja(rebajaId) {
+  if (!rebajaId) return;
+  const mapa = leerMapaHistorialRebajas();
+  const prev = mapa[rebajaId] || { vistas: 0, ultimoDia: "", convertido: false };
+  mapa[rebajaId] = {
+    vistas: (Number(prev.vistas) || 0) + 1,
+    ultimoDia: obtenerFechaLocalYYYYMMDD(),
+    convertido: !!prev.convertido
+  };
+  guardarMapaHistorialRebajas(mapa);
+}
+
+function marcarRebajaConvertida(rebajaId) {
+  if (!rebajaId) return;
+  const mapa = leerMapaHistorialRebajas();
+  const prev = mapa[rebajaId] || { vistas: 1, ultimoDia: obtenerFechaLocalYYYYMMDD(), convertido: false };
+  mapa[rebajaId] = {
+    vistas: Math.max(1, Number(prev.vistas) || 1),
+    ultimoDia: obtenerFechaLocalYYYYMMDD(),
+    convertido: true
+  };
+  guardarMapaHistorialRebajas(mapa);
+}
+
+function intentarMostrarPopupRebajaInicial() {
+  const rebaja = normalizarRebajaCatalogo(catState.config && catState.config.rebajaActiva, catState.productos);
+  if (!debeMostrarModalRebaja(rebaja)) return false;
+
+  const modal = document.getElementById("modalRebajaCatalogo");
+  if (!modal) return false;
+
+  rebajaActivaModalActual = rebaja;
+
+  const imgUrl = formatearUrlImagen(rebaja.imagenUrl);
+  const imgCont = document.getElementById("rebajaProdImagenCont");
+  if (imgCont) {
+    imgCont.innerHTML = imgUrl
+      ? `<img src="${escaparHtml(imgUrl)}" alt="${escaparHtml(rebaja.nombre)}" class="w-full h-full object-contain rounded-xl">`
+      : `<i data-lucide="wine" class="w-16 h-16 text-rose-400/50"></i>`;
+  }
+
+  const nomEl = document.getElementById("rebajaProdNombre");
+  const prevEl = document.getElementById("rebajaPrecioAnterior");
+  const newEl = document.getElementById("rebajaPrecioNuevo");
+  const usdEl = document.getElementById("rebajaPrecioUSD");
+  const ahorroEl = document.getElementById("rebajaAhorroBadge");
+  const badgePct = document.getElementById("rebajaDescuentoBadge");
+  const btnAprovecharLabel = document.getElementById("btnAprovecharRebajaLabel");
+
+  if (nomEl) nomEl.textContent = rebaja.nombre;
+  if (prevEl) prevEl.textContent = fmtCRC(rebaja.precioAnteriorCRC);
+  if (newEl) newEl.textContent = fmtCRC(rebaja.precioNuevoCRC);
+  if (usdEl) usdEl.textContent = rebaja.precioNuevoUSD > 0 ? `${fmtUSD(rebaja.precioNuevoUSD)} USD` : "";
+
+  const ahorroCRC = Math.max(0, rebaja.precioAnteriorCRC - rebaja.precioNuevoCRC);
+  if (ahorroEl) {
+    if (ahorroCRC > 0) {
+      ahorroEl.textContent = `AHORRÁS ${fmtCRC(ahorroCRC)}`;
+      ahorroEl.classList.remove("hidden");
+    } else {
+      ahorroEl.classList.add("hidden");
+    }
+  }
+
+  const pctDesc = Math.round((ahorroCRC / rebaja.precioAnteriorCRC) * 100);
+  if (badgePct) {
+    if (pctDesc >= 1) {
+      badgePct.textContent = `-${pctDesc}%`;
+      badgePct.classList.remove("hidden");
+    } else {
+      badgePct.classList.add("hidden");
+    }
+  }
+
+  if (btnAprovecharLabel) {
+    btnAprovecharLabel.textContent = rebaja.disponible !== false ? "Agregar oferta al carrito" : "Ver producto en oferta";
+  }
+
+  registrarVistaRebaja(rebaja.id);
+  modal.classList.remove("hidden");
+  modal.classList.add("flex");
+  inicializarIconos();
+  return true;
+}
+
+function cerrarModalRebaja() {
+  const modal = document.getElementById("modalRebajaCatalogo");
+  if (modal) {
+    modal.classList.add("hidden");
+    modal.classList.remove("flex");
+  }
+}
+
+function aprovecharRebajaCatalogo() {
+  const rebaja = rebajaActivaModalActual;
+  if (!rebaja) {
+    cerrarModalRebaja();
+    return;
+  }
+  marcarRebajaConvertida(rebaja.id);
+  registrarConsultaCatalogo("PRODUCTO", rebaja.codigo, rebaja.nombre);
+  cerrarModalRebaja();
+
+  const prodVivo = (catState.productos || []).find((p) => p.codigo === rebaja.codigo);
+  if (prodVivo) {
+    if (prodVivo.disponible !== false) {
+      cambiarCantidadCarrito(prodVivo.codigo, 1);
+      mostrarToast(`Agregado al carrito: ${prodVivo.nombre} 🏷️`, "success");
+    } else {
+      abrirDetalleProducto(prodVivo.codigo);
+    }
+  }
 }
 
 let toastTimer = null;

@@ -53,3 +53,28 @@ svg.lucide, i[data-lucide] {
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
+
+.rebaja-stage {
+  background:
+    radial-gradient(circle at 50% 42%, rgba(245, 158, 11, 0.22) 0%, rgba(16, 185, 129, 0.08) 38%, rgba(10, 13, 20, 0) 72%),
+    linear-gradient(125deg, transparent 22%, rgba(251, 191, 36, 0.08) 34%, transparent 46%),
+    linear-gradient(180deg, #0f172a 0%, #090d16 100%);
+}
+
+.rebaja-antes-tachado {
+  position: relative;
+  display: inline-block;
+}
+
+.rebaja-antes-tachado::after {
+  content: "";
+  position: absolute;
+  left: -4px;
+  right: -4px;
+  top: 50%;
+  height: 2.5px;
+  background: #f43f5e;
+  transform: rotate(-10deg);
+  border-radius: 999px;
+  box-shadow: 0 0 6px rgba(244, 63, 94, 0.6);
+}
